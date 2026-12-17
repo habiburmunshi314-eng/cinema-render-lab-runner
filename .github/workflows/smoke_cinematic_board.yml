@@ -1,0 +1,248 @@
+name: V13 optional cinematic-board short smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v13-real-smoke-single
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.actor == 'habiburmunshi314-eng' && github.triggering_actor == 'habiburmunshi314-eng' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      V13_LAB_CINEMATIC_BOARD: '1'
+      LAB_ENGINE_SHA: '1e4d1deba0de8af9a51947e5b3f0efe349e7df34'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify public FFmpeg archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --max-time 240 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-16-12-43/ffmpeg-N-130073-g2a475454f8-linux64-gpl.tar.xz' -o "$RUNNER_TEMP/ffmpeg.tar.xz"
+          printf '%s  %s\n' '9a931d80b6a1faf87e6f1d639f8828a2809786d89d23c7e7f381d81cd1dbefa1' "$RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/ffmpeg-bin"
+          python3 - "$RUNNER_TEMP" <<'PYCODE'
+          import pathlib, shutil, sys, tarfile
+          root = pathlib.Path(sys.argv[1])
+          with tarfile.open(root/'ffmpeg.tar.xz', 'r:xz') as t:
+              for name in ('ffmpeg', 'ffprobe'):
+                  found = [m for m in t.getmembers() if m.name.endswith('/bin/'+name)]
+                  assert len(found) == 1 and found[0].isfile()
+                  dest = root/'ffmpeg-bin'/name
+                  with t.extractfile(found[0]) as src, dest.open('xb') as dst:
+                      shutil.copyfileobj(src, dst)
+                  dest.chmod(0o755)
+          PYCODE
+          echo "$RUNNER_TEMP/ffmpeg-bin" >> "$GITHUB_PATH"
+      - name: Checkout pinned private lab snapshot
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          (
+            [[ -n "$GH_TOKEN" ]]
+            [[ "$(gh repo view 'habiburmunshi314-eng/content-factory-lab' --json visibility --jq .visibility)" == PRIVATE ]]
+            mkdir "$RUNNER_TEMP/private-lab"
+            cd "$RUNNER_TEMP/private-lab"
+            git init -q
+            git remote add origin 'https://github.com/habiburmunshi314-eng/content-factory-lab.git'
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --no-tags --depth=1 origin "$LAB_ENGINE_SHA"
+            git checkout --detach FETCH_HEAD
+            [[ "$(git rev-parse HEAD)" == "$LAB_ENGINE_SHA" ]]
+          ) >"$RUNNER_TEMP/private-checkout.log" 2>&1 || { echo 'Private checkout rejected; check lab token permissions.'; exit 1; }
+          echo 'Pinned private checkout verified.'
+      - name: Install exact dependencies and offline guard checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          (
+            cd "$RUNNER_TEMP/private-lab"
+            python -m venv "$RUNNER_TEMP/lab-venv"
+            source "$RUNNER_TEMP/lab-venv/bin/activate"
+            python -m pip install --only-binary=:all: --no-deps -r requirements-v13.lock
+            python -m pip check
+            python -c 'import requests,numpy,cv2,PIL,edge_tts,json_repair,onnxruntime'
+            bash -n scripts/lab_smoke.sh
+            python -m py_compile matrix_v85.py engine_v72/v13_lab_smoke_guard.py
+            python -B -m unittest discover -s tests -p 'test_v13_lab_*.py'
+          ) >"$RUNNER_TEMP/private-setup.log" 2>&1 || { echo 'Offline guard or dependency check failed; no generation attempted.'; exit 1; }
+          echo 'Dependencies and duration guard checks passed.'
+      - name: Same-run private checkpoint preflight (no AI)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          unset GITHUB_ENV GITHUB_OUTPUT GITHUB_PATH GITHUB_STATE GITHUB_STEP_SUMMARY GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess, sys, tempfile, traceback
+          REPO = "habiburmunshi314-eng/content-factory-lab"
+          SHA = "1e4d1deba0de8af9a51947e5b3f0efe349e7df34"
+          run = os.environ["GITHUB_RUN_ID"]
+          if not re.fullmatch(r"[1-9][0-9]*", run):
+              raise SystemExit("Invalid run ID")
+          TAG = "v13-matrix-" + run + "-1"
+          stage = "credentials"
+          confirmed_private = False
+          release_verified = False
+          details = []
+          redact = None
+
+          def call(label, *args):
+              try:
+                  p = subprocess.run(["gh", *args], capture_output=True, timeout=55)
+              except subprocess.TimeoutExpired:
+                  details.append(label + ": timeout")
+                  raise RuntimeError(label + ": timeout") from None
+              if p.returncode:
+                  err = p.stderr.decode("utf-8", errors="replace")
+                  details.append(label + ": " + err[:3000])
+                  codes = re.findall(r"(?i)(?:HTTP|status(?: code)?)\s*[:(]?\s*([45][0-9]{2})", err)
+                  safe = "HTTP " + ",".join(sorted(set(codes))) if codes else "CLI exit " + str(p.returncode)
+                  raise RuntimeError(label + ": " + safe)
+              return p.stdout
+
+          def release_json(tag):
+              return json.loads(call("release metadata", "api", "repos/" + REPO + "/releases/tags/" + tag))
+
+          def verify_release():
+              data = release_json(TAG)
+              ref = json.loads(call("tag identity", "api", "repos/" + REPO + "/git/ref/tags/" + TAG))
+              obj = ref.get("object", {})
+              if data.get("tag_name") != TAG or obj.get("type") != "commit" or obj.get("sha") != SHA:
+                  raise RuntimeError("tag identity mismatch")
+              return data
+
+          try:
+              if not os.environ.get("GH_TOKEN"):
+                  raise RuntimeError("lab token missing")
+              info = json.loads(call("private visibility", "api", "repos/" + REPO))
+              if info.get("visibility") != "private":
+                  raise RuntimeError("private visibility not confirmed")
+              confirmed_private = True
+              print("PASS: lab access and private visibility", flush=True)
+              with tempfile.TemporaryDirectory(prefix="checkpoint-probe-", dir=os.environ["RUNNER_TEMP"]) as tmp:
+                  stage = "pinned modules"
+                  root = pathlib.Path(tmp)
+                  for name in ("__init__.py", "v13_checkpoint.py", "v13_lab_smoke_guard.py", "v13_lab_script_import.py", "v13_lab_diagnostics.py"):
+                      path = root / "engine_v72" / name
+                      path.parent.mkdir(exist_ok=True)
+                      path.write_bytes(call("pinned source fetch", "api", "-H", "Accept: application/vnd.github.raw+json", "repos/" + REPO + "/contents/engine_v72/" + name + "?ref=" + SHA))
+                  sys.path.insert(0, tmp)
+                  from engine_v72 import v13_checkpoint as cp
+                  from engine_v72.v13_lab_diagnostics import redact
+                  from engine_v72.v13_lab_smoke_guard import TOPIC, FORMAT, MODE, clamp_script, check_script
+                  from engine_v72.v13_lab_script_import import load_prior_script
+                  class ObservedBackend(cp.ReleaseBackend):
+                      def gh(self, *args):
+                          if self.repo != REPO:
+                              raise RuntimeError("unexpected destination")
+                          op = " ".join(args[:2])
+                          if op not in ("release view", "release upload", "release download"):
+                              raise RuntimeError("unexpected operation")
+                          return call(op, *args, "-R", self.repo)
+                  cp.ReleaseBackend = ObservedBackend
+                  stage = "release creation"
+                  try:
+                      call("release create", "release", "create", TAG, "-R", REPO, "--target", SHA, "--prerelease", "--title", "V13 short smoke checkpoint", "--notes", "Preflight: no creative API used yet.")
+                  except RuntimeError:
+                      # A server may accept creation but lose its response.
+                      verify_release()
+                  verify_release()
+                  release_verified = True
+                  print("PASS: private release and exact tag", flush=True)
+                  stage = "checkpoint identity"
+                  ctx = cp.context(TAG, SHA, cp.input_hash(TOPIC,FORMAT,MODE))
+                  store = cp.Store(ObservedBackend(REPO,TAG),ctx)
+                  store.initialize(False)
+                  store.initialize(True)
+                  print("PASS: identity ZIP upload and verified download", flush=True)
+                  stage = "synthetic record"
+                  payload = {"probe":"synthetic only","run":run}
+                  store.save_json("probe", "synthetic", payload)
+                  if store.load_json("probe","synthetic") != payload:
+                      raise RuntimeError("synthetic record mismatch")
+                  print("PASS: synthetic ZIP SHA-256 integrity", flush=True)
+                  stage = "prior script import"
+                  os.environ["V13_LAB_SMOKE"]="1"
+                  prior=load_prior_script()
+                  print("PASS: prior immutable script and identity verified", flush=True)
+                  stage = "narration clamp"
+                  result=clamp_script(prior["script_data"])
+                  check_script(result)
+                  if clamp_script(result)!=result:
+                      raise RuntimeError("non-idempotent clamp")
+                  print("PASS: actual saved script clamps successfully", flush=True)
+                  stage = "diagnostic roundtrip"
+                  marker = "Same-run preflight passed. Short real smoke authorized."
+                  call("release edit", "release", "edit", TAG, "-R", REPO, "--notes", marker)
+                  if release_json(TAG).get("body") != marker:
+                      raise RuntimeError("diagnostic notes mismatch")
+                  print("PASS: private diagnostic notes write/read", flush=True)
+                  print("PASS: no script generation, TTS, image or video provider calls", flush=True)
+          except Exception as exc:
+              category = re.search(r"(?:HTTP [45]\d\d(?:,[45]\d\d)*|CLI exit \d+|timeout)$", str(exc))
+              print("FAIL: "+stage+"; "+type(exc).__name__+("; "+category.group(0) if category else ""), flush=True)
+              if confirmed_private and release_verified:
+                  try:
+                      note = "Probe failed at "+stage+"\n"
+                      if redact:
+                          note += redact("".join(traceback.format_exception(type(exc),exc,exc.__traceback__))+"\n"+"\n".join(details))[-12000:]
+                      with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=os.environ["RUNNER_TEMP"]) as f:
+                          f.write(note); f.flush()
+                          call("diagnostic edit", "release", "edit", TAG, "-R", REPO, "--notes-file", f.name)
+                      print("Private diagnostic notes saved", flush=True)
+                  except Exception:
+                      print("Private diagnostic notes unavailable", flush=True)
+              raise SystemExit(1)
+          PY
+      - name: Run fixed 60-120 second smoke and deliver privately
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_TOKENS_POOL: ${{ secrets.HF_TOKENS_POOL }}
+          HF_ACTIVE_ROUTE: ${{ secrets.HF_ACTIVE_ROUTE }}
+          CF_WORKERS_POOL: ${{ secrets.CF_WORKERS_POOL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/private-lab"
+          source "$RUNNER_TEMP/lab-venv/bin/activate"
+          export PYTHONUNBUFFERED=1
+          unset GITHUB_ENV GITHUB_OUTPUT GITHUB_PATH GITHUB_STATE GITHUB_STEP_SUMMARY GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          export TG_BOT_TOKEN='' TG_CHAT_ID=''
+          # Never stream or upload private engine logs to the public runner.
+          if bash scripts/lab_smoke.sh >"$RUNNER_TEMP/private-smoke.log" 2>&1; then
+            echo 'Smoke passed: duration, independent media QA and private delivery.'
+          else
+            stage=$(cat "$RUNNER_TEMP/lab-smoke-stage" 2>/dev/null || true)
+            case "$stage" in
+              guards|checkpoint|prep|shard-0|shard-1|shard-2|shard-3|merge|delivery) echo "Smoke stopped at $stage. No automatic retry." ;;
+              *) echo 'Smoke preflight rejected. No automatic retry.' ;;
+            esac
+            if [[ -f "$RUNNER_TEMP/lab-smoke-diagnostic-status" ]]; then
+              echo 'Redacted traceback or failure stage saved privately.'
+            else
+              echo 'Private diagnostic delivery not confirmed.'
+            fi
+            exit 1
+          fi
+      - name: Remove private working files
+        if: always()
+        shell: bash
+        run: |
+          rm -rf -- "$RUNNER_TEMP/private-lab" "$RUNNER_TEMP/private-checkout.log" "$RUNNER_TEMP/private-setup.log" "$RUNNER_TEMP/private-smoke.log" "$RUNNER_TEMP/lab-smoke-stage" "$RUNNER_TEMP/lab-smoke-traceback.txt" "$RUNNER_TEMP/lab-smoke-diagnostic.txt" "$RUNNER_TEMP/lab-smoke-diagnostic-status"
