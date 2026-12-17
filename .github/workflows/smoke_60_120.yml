@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      LAB_ENGINE_SHA: '37ec6a9b9bad6fc7823ba7372f6f3e0354bb601e'
+      LAB_ENGINE_SHA: '1ca42ea8dbb94fdb65753663ce72068af5021dc6'
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -84,7 +84,7 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib, re, subprocess, sys, tempfile, traceback
           REPO = "habiburmunshi314-eng/content-factory-lab"
-          SHA = "37ec6a9b9bad6fc7823ba7372f6f3e0354bb601e"
+          SHA = "1ca42ea8dbb94fdb65753663ce72068af5021dc6"
           run = os.environ["GITHUB_RUN_ID"]
           if not re.fullmatch(r"[1-9][0-9]*", run):
               raise SystemExit("Invalid run ID")
