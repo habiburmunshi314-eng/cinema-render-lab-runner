@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      LAB_ENGINE_SHA: '141205c65281ec48e3840503f1e620414ff1405e'
+      LAB_ENGINE_SHA: '2ceb4d403b9d14113245d4087c3f243ba76e7021'
     steps:
       - uses: actions/setup-python@v5
         with:
