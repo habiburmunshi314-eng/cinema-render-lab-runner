@@ -8,11 +8,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   smoke:
-    if: github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.actor == 'habiburmunshi314-eng' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.actor == 'habiburmunshi314-eng' && github.triggering_actor == 'habiburmunshi314-eng' && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      LAB_ENGINE_SHA: 'f2118073013fcaadaf0fe9937a98666b7213b2b0'
+      LAB_ENGINE_SHA: '141205c65281ec48e3840503f1e620414ff1405e'
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -70,7 +70,7 @@ jobs:
             python -c 'import requests,numpy,cv2,PIL,edge_tts,json_repair,onnxruntime'
             bash -n scripts/lab_smoke.sh
             python -m py_compile matrix_v85.py engine_v72/v13_lab_smoke_guard.py
-            python -B -m unittest discover -s tests -p test_v13_lab_smoke_guard.py
+            python -B -m unittest discover -s tests -p 'test_v13_lab_*.py'
           ) >"$RUNNER_TEMP/private-setup.log" 2>&1 || { echo 'Offline guard or dependency check failed; no generation attempted.'; exit 1; }
           echo 'Dependencies and duration guard checks passed.'
       - name: Run fixed 60-120 second smoke and deliver privately
@@ -79,6 +79,7 @@ jobs:
           GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
           GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -91,6 +92,8 @@ jobs:
           cd "$RUNNER_TEMP/private-lab"
           source "$RUNNER_TEMP/lab-venv/bin/activate"
           export PYTHONUNBUFFERED=1
+          unset GITHUB_ENV GITHUB_OUTPUT GITHUB_PATH GITHUB_STATE GITHUB_STEP_SUMMARY GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          export TG_BOT_TOKEN='' TG_CHAT_ID=''
           # Never stream or upload private engine logs to the public runner.
           if bash scripts/lab_smoke.sh >"$RUNNER_TEMP/private-smoke.log" 2>&1; then
             echo 'Smoke passed: duration, independent media QA and private delivery.'
@@ -100,10 +103,15 @@ jobs:
               guards|checkpoint|prep|shard-0|shard-1|shard-2|shard-3|merge|delivery) echo "Smoke stopped at $stage. No automatic retry." ;;
               *) echo 'Smoke preflight rejected. No automatic retry.' ;;
             esac
+            if [[ -f "$RUNNER_TEMP/lab-smoke-diagnostic-status" ]]; then
+              echo 'Redacted traceback or failure stage saved in private diagnostic release.'
+            else
+              echo 'Private diagnostic delivery not confirmed.'
+            fi
             exit 1
           fi
       - name: Remove private working files
         if: always()
         shell: bash
         run: |
-          rm -rf -- "$RUNNER_TEMP/private-lab" "$RUNNER_TEMP/private-checkout.log" "$RUNNER_TEMP/private-setup.log" "$RUNNER_TEMP/private-smoke.log" "$RUNNER_TEMP/lab-smoke-stage"
+          rm -rf -- "$RUNNER_TEMP/private-lab" "$RUNNER_TEMP/private-checkout.log" "$RUNNER_TEMP/private-setup.log" "$RUNNER_TEMP/private-smoke.log" "$RUNNER_TEMP/lab-smoke-stage" "$RUNNER_TEMP/lab-smoke-traceback.txt" "$RUNNER_TEMP/lab-smoke-diagnostic.txt" "$RUNNER_TEMP/lab-smoke-diagnostic-status"
