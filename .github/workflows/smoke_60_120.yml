@@ -1,0 +1,109 @@
+name: V13 private-engine short smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v13-real-smoke-single
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.actor == 'habiburmunshi314-eng' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LAB_ENGINE_SHA: 'f2118073013fcaadaf0fe9937a98666b7213b2b0'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify public FFmpeg archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --max-time 240 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-16-12-43/ffmpeg-N-130073-g2a475454f8-linux64-gpl.tar.xz' -o "$RUNNER_TEMP/ffmpeg.tar.xz"
+          printf '%s  %s\n' '9a931d80b6a1faf87e6f1d639f8828a2809786d89d23c7e7f381d81cd1dbefa1' "$RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/ffmpeg-bin"
+          python3 - "$RUNNER_TEMP" <<'PYCODE'
+          import pathlib, shutil, sys, tarfile
+          root = pathlib.Path(sys.argv[1])
+          with tarfile.open(root/'ffmpeg.tar.xz', 'r:xz') as t:
+              for name in ('ffmpeg', 'ffprobe'):
+                  found = [m for m in t.getmembers() if m.name.endswith('/bin/'+name)]
+                  assert len(found) == 1 and found[0].isfile()
+                  dest = root/'ffmpeg-bin'/name
+                  with t.extractfile(found[0]) as src, dest.open('xb') as dst:
+                      shutil.copyfileobj(src, dst)
+                  dest.chmod(0o755)
+          PYCODE
+          echo "$RUNNER_TEMP/ffmpeg-bin" >> "$GITHUB_PATH"
+      - name: Checkout pinned private lab snapshot
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          (
+            [[ -n "$GH_TOKEN" ]]
+            [[ "$(gh repo view 'habiburmunshi314-eng/content-factory-lab' --json visibility --jq .visibility)" == PRIVATE ]]
+            mkdir "$RUNNER_TEMP/private-lab"
+            cd "$RUNNER_TEMP/private-lab"
+            git init -q
+            git remote add origin 'https://github.com/habiburmunshi314-eng/content-factory-lab.git'
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --no-tags --depth=1 origin "$LAB_ENGINE_SHA"
+            git checkout --detach FETCH_HEAD
+            [[ "$(git rev-parse HEAD)" == "$LAB_ENGINE_SHA" ]]
+          ) >"$RUNNER_TEMP/private-checkout.log" 2>&1 || { echo 'Private checkout rejected; check lab token permissions.'; exit 1; }
+          echo 'Pinned private checkout verified.'
+      - name: Install exact dependencies and offline guard checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          (
+            cd "$RUNNER_TEMP/private-lab"
+            python -m venv "$RUNNER_TEMP/lab-venv"
+            source "$RUNNER_TEMP/lab-venv/bin/activate"
+            python -m pip install --only-binary=:all: --no-deps -r requirements-v13.lock
+            python -m pip check
+            python -c 'import requests,numpy,cv2,PIL,edge_tts,json_repair,onnxruntime'
+            bash -n scripts/lab_smoke.sh
+            python -m py_compile matrix_v85.py engine_v72/v13_lab_smoke_guard.py
+            python -B -m unittest discover -s tests -p test_v13_lab_smoke_guard.py
+          ) >"$RUNNER_TEMP/private-setup.log" 2>&1 || { echo 'Offline guard or dependency check failed; no generation attempted.'; exit 1; }
+          echo 'Dependencies and duration guard checks passed.'
+      - name: Run fixed 60-120 second smoke and deliver privately
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_TOKENS_POOL: ${{ secrets.HF_TOKENS_POOL }}
+          HF_ACTIVE_ROUTE: ${{ secrets.HF_ACTIVE_ROUTE }}
+          CF_WORKERS_POOL: ${{ secrets.CF_WORKERS_POOL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/private-lab"
+          source "$RUNNER_TEMP/lab-venv/bin/activate"
+          export PYTHONUNBUFFERED=1
+          # Never stream or upload private engine logs to the public runner.
+          if bash scripts/lab_smoke.sh >"$RUNNER_TEMP/private-smoke.log" 2>&1; then
+            echo 'Smoke passed: duration, independent media QA and private delivery.'
+          else
+            stage=$(cat "$RUNNER_TEMP/lab-smoke-stage" 2>/dev/null || true)
+            case "$stage" in
+              guards|checkpoint|prep|shard-0|shard-1|shard-2|shard-3|merge|delivery) echo "Smoke stopped at $stage. No automatic retry." ;;
+              *) echo 'Smoke preflight rejected. No automatic retry.' ;;
+            esac
+            exit 1
+          fi
+      - name: Remove private working files
+        if: always()
+        shell: bash
+        run: |
+          rm -rf -- "$RUNNER_TEMP/private-lab" "$RUNNER_TEMP/private-checkout.log" "$RUNNER_TEMP/private-setup.log" "$RUNNER_TEMP/private-smoke.log" "$RUNNER_TEMP/lab-smoke-stage"
