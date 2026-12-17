@@ -1,0 +1,68 @@
+name: V13 isolated WebGL frame-capture compatibility probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v13-real-smoke-single
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.actor == 'habiburmunshi314-eng' && github.triggering_actor == 'habiburmunshi314-eng' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install isolated public test dependencies
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+          ffmpeg -version
+      - name: Verify WebGL2 and frame-exact recording without private code or API keys
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib
+          import pathlib
+          import subprocess
+          import tempfile
+          from playwright.sync_api import sync_playwright
+          with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
+              root=pathlib.Path(tmp)
+              browser=p.chromium.launch(args=["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"])
+              page=browser.new_page(viewport={"width":640,"height":360},device_scale_factor=1)
+              page.set_content('<body style="margin:0;background:#000"><canvas id="c" width="640" height="360"></canvas></body>')
+              page.evaluate("""() => {
+                  const gl=document.querySelector('#c').getContext('webgl2',{preserveDrawingBuffer:true});
+                  if(!gl) throw Error('WebGL2 unavailable');
+                  window.drawFrame=(i)=>{
+                      gl.clearColor(0.04,0.06,0.09,1); gl.clear(gl.COLOR_BUFFER_BIT);
+                      gl.enable(gl.SCISSOR_TEST);
+                      gl.scissor(40+i*7,80,140,200);
+                      gl.clearColor(0.8,0.22,0.18,1); gl.clear(gl.COLOR_BUFFER_BIT);
+                      gl.disable(gl.SCISSOR_TEST); gl.finish();
+                      const pixel=new Uint8Array(4);
+                      gl.readPixels(45+i*7,90,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+                      if(pixel[0]<180 || gl.getError()!==0) throw Error('WebGL pixel verification failed');
+                  };
+              }""")
+              print("PASS: WebGL2 context and pixel readback")
+              digests=set()
+              for i in range(60):
+                  page.evaluate("(i)=>window.drawFrame(i)",i)
+                  data=page.screenshot(animations="disabled")
+                  digests.add(hashlib.sha256(data).hexdigest())
+                  (root/f"frame_{i:03d}.png").write_bytes(data)
+              browser.close()
+              assert len(digests)==60,"duplicate captured frames"
+              out=root/"probe.mp4"
+              subprocess.run(["ffmpeg","-hide_banner","-loglevel","error","-framerate","60","-i",str(root/"frame_%03d.png"),"-c:v","libx264","-pix_fmt","yuv420p",str(out)],check=True)
+              frames=subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=nb_frames,r_frame_rate","-of","default=nw=1",str(out)],text=True)
+              assert "nb_frames=60" in frames and "r_frame_rate=60/1" in frames, frames
+              subprocess.run(["ffmpeg","-v","error","-i",str(out),"-f","null","-"],check=True)
+              print("PASS: 60 distinct captured frames, 60 fps encoding and full decode")
+              print("No private repository access, no provider API calls. This is a browser compatibility gate, not a Three.js or Inkworks integration test.")
+          PY
