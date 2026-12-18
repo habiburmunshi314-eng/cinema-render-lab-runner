@@ -1,0 +1,176 @@
+name: V13 isolated six-second 3D telescope smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v13-real-smoke-single
+  cancel-in-progress: false
+jobs:
+  webgl:
+    if: github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.actor == 'habiburmunshi314-eng' && github.triggering_actor == 'habiburmunshi314-eng' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Moh4696/open-3d-skills
+          ref: abb53d2322de84e18c644c4fb43bbddd2cb6ca7e
+          path: upstream-3d
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned public dependencies only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+          ffmpeg -version
+          mkdir -p scene
+          npm install --prefix scene --ignore-scripts --no-audit --no-fund --save-exact three@0.169.0
+          cp upstream-3d/skills/render-reel/assets/reel.js scene/reel.js
+          cp upstream-3d/LICENSE scene/OPEN_3D_SKILLS_LICENSE.txt
+      - name: Construct original illustrative telescope scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > scene/index.html <<'HTML'
+          <!doctype html><html lang="en"><meta charset="utf-8">
+          <title>V13 telescope reconstruction</title><link rel="icon" href="data:,">
+          <style>
+          *{box-sizing:border-box}html,body{margin:0;overflow:hidden;background:#090e16;color:#cbdbe8;font:14px monospace}
+          canvas{display:block;position:absolute;inset:0}header,footer{position:absolute;z-index:2;left:5%;right:5%;letter-spacing:2px}
+          header{top:7%;font-size:20px;color:#e5eaf1}header b{color:#ef785b}
+          footer{bottom:7%;font-size:12px;color:#a0b5c5}
+          </style>
+          <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+          <header><b>UNKNOWN DETECTIVE</b> &nbsp; / &nbsp; TELESCOPE SCAN</header>
+          <footer>ILLUSTRATIVE 3D RECONSTRUCTION &nbsp; | &nbsp; NOT AN ORIGINAL CASE RECORD</footer>
+          <script type="module">
+          import * as THREE from 'three';
+          import {solidsOf, wireframe, materialize, ramp} from './reel.js';
+          const scene=new THREE.Scene();
+          scene.background=new THREE.Color(0x090e16); scene.fog=new THREE.Fog(0x090e16,13,28);
+          const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+          renderer.setPixelRatio(1); renderer.setSize(innerWidth,innerHeight);
+          renderer.localClippingEnabled=true; renderer.toneMapping=THREE.ACESFilmicToneMapping;
+          document.body.appendChild(renderer.domElement);
+          const gl=renderer.getContext();
+          if(!(gl instanceof WebGL2RenderingContext)) throw Error('WebGL2 unavailable');
+          const ext=gl.getExtension('WEBGL_debug_renderer_info');
+          window.__gpu=ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+          if(!/swiftshader/i.test(window.__gpu)) throw Error('Expected SwiftShader: '+window.__gpu);
+          const camera=new THREE.PerspectiveCamera(40,innerWidth/innerHeight,0.1,50);
+          scene.add(new THREE.HemisphereLight(0xb8d9f1,0x261b23,2.1));
+          for(const [p,c,k] of [[[4,6,4],0xb7e3ff,5], [[-4,3,-3],0xe9613a,4]]) {
+             const light=new THREE.DirectionalLight(c,k);light.position.set(...p);scene.add(light);
+          }
+          const ground=new THREE.Mesh(new THREE.PlaneGeometry(30,30),new THREE.MeshStandardMaterial({color:0x111925,roughness:0.78}));
+          ground.rotation.x=-Math.PI/2;ground.position.y=-0.03;scene.add(ground);
+          const grid=new THREE.GridHelper(24,24,0x335369,0x1b2c3e);grid.position.y=0.005;scene.add(grid);
+          const root=new THREE.Group();scene.add(root);
+          const steel=new THREE.MeshStandardMaterial({color:0x718b9d,roughness:.38,metalness:.65,side:THREE.DoubleSide});
+          const shell=new THREE.MeshStandardMaterial({color:0xc3cbd0,roughness:.32,metalness:.62,side:THREE.DoubleSide});
+          const copper=new THREE.MeshStandardMaterial({color:0xa96037,roughness:.36,metalness:.76});
+          const dark=new THREE.MeshStandardMaterial({color:0x313a45,roughness:.55,metalness:.4});
+          function part(g,m,x,y,z){let o=new THREE.Mesh(g,m);o.position.set(x,y,z);root.add(o);return o;}
+          function rod(a,b,r,m){const A=new THREE.Vector3(...a),B=new THREE.Vector3(...b),d=B.clone().sub(A);let o=part(new THREE.CylinderGeometry(r,r,d.length(),12),m,...A.clone().add(B).multiplyScalar(.5).toArray());o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());return o;}
+          part(new THREE.CylinderGeometry(1.6,1.8,.23,48),dark,0,.12,0);
+          part(new THREE.CylinderGeometry(.39,.65,1.6,24),steel,0,1,0);
+          let pts=[];for(let i=0;i<=24;i++){const r=i/24*2.45;pts.push(new THREE.Vector2(r,.125*r*r));}
+          part(new THREE.LatheGeometry(pts,64),shell,0,2.02,0);
+          let rim=part(new THREE.TorusGeometry(2.45,.055,10,64),steel,0,2.02+.125*2.45**2,0);rim.rotation.x=Math.PI/2;
+          for(let i=0;i<8;i++){let a=i*Math.PI/4;rod([2.3*Math.cos(a),2.68,2.3*Math.sin(a)],[0,4.05,0],.045,steel);}
+          part(new THREE.CylinderGeometry(.22,.16,.6,24),copper,0,3.96,0);
+          part(new THREE.CylinderGeometry(.15,.25,.2,24),dark,0,4.28,0);
+          for(let i=0;i<12;i++){let a=i*Math.PI/6;rod([2.35*Math.cos(a),2.02+.125*2.35**2,2.35*Math.sin(a)],[.44*Math.cos(a),1.83,.44*Math.sin(a)],.033,steel);}
+          const solids=solidsOf(root);
+          const wire=wireframe(solids,{from:[-1,0,0],axis:[1,0,0],occlude:false,threshold:1});
+          const solid=materialize(solids,{axis:[1,0,0]});
+          scene.add(wire.group);
+          function render(t){
+             let az=0.75+0.65*t/6; camera.position.set(8.7*Math.cos(az),5.3+0.38*Math.sin(t*.8),8.7*Math.sin(az));camera.lookAt(0,2.05,0);
+             wire.reveal(.18+1.02*ramp(t,0,1.55,'io2'));
+             let sweep=3.2-6.4*ramp(t,1.8,4.8,'io2');solid.set(sweep);wire.clip(sweep);
+             renderer.render(scene,camera);gl.finish();
+             if(gl.getError()!==gl.NO_ERROR) throw Error('WebGL error');
+          }
+          window.__recordFrame=render;render(0);window.__ready=true;
+          </script></html>
+          HTML
+      - name: Capture six virtual seconds with upstream frame-capture clock
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          python -m http.server 8765 --bind 127.0.0.1 --directory scene > /tmp/scene-http.log 2>&1 &
+          srv=$!
+          trap 'kill "$srv" || true' EXIT
+          python - <<'PY'
+          import hashlib
+          import importlib.util
+          import json
+          import pathlib
+          import subprocess
+          import time
+          from playwright.sync_api import sync_playwright
+          pth=pathlib.Path('upstream-3d/skills/frame-capture/scripts/record.py')
+          spec=importlib.util.spec_from_file_location('upstream_record',pth)
+          record=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(record)
+          out='output/telescope_swiftshader_6s.mp4'
+          flags=['--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']
+          errors=[]; digests=set(); fps=60; count=6*fps
+          with sync_playwright() as p:
+              browser=p.chromium.launch(args=flags,headless=True)
+              page=browser.new_page(viewport={'width':960,'height':540},device_scale_factor=1)
+              page.on('pageerror',lambda e:errors.append(str(e)))
+              page.on('console',lambda msg:errors.append(msg.text) if msg.type=='error' else None)
+              page.add_init_script(record.CLOCK)
+              page.goto('http://127.0.0.1:8765/?record=1',wait_until='load')
+              until=time.monotonic()+30
+              while not page.evaluate('() => window.__ready === true'):
+                  if errors or time.monotonic()>until:
+                      raise RuntimeError('Three.js did not initialize: '+repr(errors))
+                  page.evaluate('window.__step(1000/60,null)')
+              renderer=page.evaluate('window.__gpu')
+              assert 'swiftshader' in renderer.lower(),renderer
+              page.evaluate('window.__arm()')
+              cmd=['ffmpeg','-v','error','-y','-f','image2pipe','-framerate',str(fps),'-c:v','png','-i','-','-c:v','libx264','-preset','fast','-crf','17','-pix_fmt','yuv420p','-movflags','+faststart','-an',out]
+              enc=subprocess.Popen(cmd,stdin=subprocess.PIPE)
+              try:
+                  for i in range(count):
+                      page.evaluate('window.__step(1000/60,null)')
+                      png=record.shoot(page)
+                      digests.add(hashlib.sha256(png).hexdigest())
+                      enc.stdin.write(png)
+                      if errors: raise RuntimeError(repr(errors))
+              finally:
+                  enc.stdin.close()
+                  status=enc.wait()
+                  browser.close()
+              assert status==0,status
+          assert len(digests)>=int(count*.98),f'Unexpected duplicate frames: {len(digests)}/{count}'
+          probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_streams','-of','json',out],text=True))['streams'][0]
+          assert int(probe['nb_frames'])==count and probe['r_frame_rate']=='60/1',probe
+          assert abs(float(probe['duration'])-6)<0.02,probe
+          assert probe['width']==960 and probe['height']==540,probe
+          subprocess.run(['ffmpeg','-v','error','-i',out,'-f','null','-'],check=True)
+          result={'result':'PASS','renderer':renderer,'duration_s':float(probe['duration']),'frames':count,'distinct_png_frames':len(digests),'fps':60,'upstream':'abb53d2322de84e18c644c4fb43bbddd2cb6ca7e','scene':'original illustrative telescope; no private media or API calls'}
+          pathlib.Path('output/verification.json').write_text(json.dumps(result,indent=2)+'\n')
+          print(json.dumps(result,indent=2))
+          PY
+          cp scene/OPEN_3D_SKILLS_LICENSE.txt output/
+          cp scene/node_modules/three/LICENSE output/THREE_LICENSE.txt
+      - name: Upload sanitized demonstration only
+        uses: actions/upload-artifact@v4
+        with:
+          name: telescope-swiftshader-six-second
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
