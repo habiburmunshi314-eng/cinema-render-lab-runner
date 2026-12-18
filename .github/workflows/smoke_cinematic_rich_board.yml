@@ -15,7 +15,7 @@ jobs:
       V13_LAB_CINEMATIC_BOARD: '1'
       V13_LAB_BOARD_V2: '1'
       V13_LAB_RICH_BOARD: '1'
-      LAB_ENGINE_SHA: '92229e21763ed3fb442509efea50ced2e0186192'
+      LAB_ENGINE_SHA: '37ab27c8b59c046c8b5edb2792bcaefbc9f5ec3e'
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -87,7 +87,7 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib, re, subprocess, sys, tempfile, traceback
           REPO = "habiburmunshi314-eng/content-factory-lab"
-          SHA = "92229e21763ed3fb442509efea50ced2e0186192"
+          SHA = "37ab27c8b59c046c8b5edb2792bcaefbc9f5ec3e"
           run = os.environ["GITHUB_RUN_ID"]
           if not re.fullmatch(r"[1-9][0-9]*", run):
               raise SystemExit("Invalid run ID")
@@ -246,6 +246,21 @@ jobs:
               rows[idx]=row
           if len(rows)!=3:
               raise SystemExit("Expected three case-board count records; actual rich coverage not verified")
+          # Log only validated numeric per-board source counts and AI outcomes.
+          outcomes={}
+          ai_names=("attempted","empty","rejected","accepted","exception")
+          for m in re.finditer(r"V13 rich AI outcomes phase (\d+): (\{[^\r\n]+\})", Path(sys.argv[1]).read_text(errors="replace")):
+              idx=int(m.group(1)); row=ast.literal_eval(m.group(2))
+              if set(row)!=set(ai_names) or any(type(row[k]) is not int or not 0<=row[k]<=3 for k in ai_names):
+                  raise SystemExit("Invalid AI outcome record")
+              if row["attempted"]!=sum(row[k] for k in ai_names[1:]) or (idx in outcomes and outcomes[idx]!=row):
+                  raise SystemExit("Invalid or inconsistent AI outcome record")
+              outcomes[idx]=row
+          if set(outcomes)!=set(rows) or any(outcomes[i]["accepted"]!=rows[i]["ai"] for i in rows):
+              raise SystemExit("Missing AI outcome records or wrong accepted count")
+          for idx,row in sorted(rows.items()):
+              print(f"Board {idx}: "+", ".join(f"{k}={row[k]}" for k in names))
+              print(f"Board {idx} AI: "+", ".join(f"{k}={outcomes[idx][k]}" for k in ai_names))
           total={k:sum(row[k] for row in rows.values()) for k in names}
           print("Rich-photo coverage: " + ", ".join(f"{k}={total[k]}" for k in names) + "; boards=3")
           if total["schematic"]:
@@ -271,3 +286,4 @@ jobs:
         shell: bash
         run: |
           rm -rf -- "$RUNNER_TEMP/private-lab" "$RUNNER_TEMP/private-checkout.log" "$RUNNER_TEMP/private-setup.log" "$RUNNER_TEMP/private-smoke.log" "$RUNNER_TEMP/lab-smoke-stage" "$RUNNER_TEMP/lab-smoke-traceback.txt" "$RUNNER_TEMP/lab-smoke-diagnostic.txt" "$RUNNER_TEMP/lab-smoke-diagnostic-status"
+
