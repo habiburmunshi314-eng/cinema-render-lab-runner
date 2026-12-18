@@ -22,7 +22,8 @@ jobs:
       V13_LAB_BOARD_V2: '1'
       V13_LAB_RICH_BOARD: '1'
       V13_LAB_MASTER: '1'
-      LAB_ENGINE_SHA: '0146ea391ec260d38dbda8de3e1e1d2b349dd9a3'
+      V13_LAB_DIRECTOR: '1'
+      LAB_ENGINE_SHA: '132cfcf9ac9399c8480d768c8615ed44e5a23be5'
     steps:
       - name: Verify approved public rich-board run passed
         shell: bash
@@ -295,7 +296,7 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib, re, subprocess, sys, tempfile, traceback
           REPO = "habiburmunshi314-eng/content-factory-lab"
-          SHA = "0146ea391ec260d38dbda8de3e1e1d2b349dd9a3"
+          SHA = "132cfcf9ac9399c8480d768c8615ed44e5a23be5"
           run = os.environ["GITHUB_RUN_ID"]
           if not re.fullmatch(r"[1-9][0-9]*", run):
               raise SystemExit("Invalid run ID")
@@ -432,36 +433,31 @@ jobs:
           cd "$RUNNER_TEMP/private-lab"
           source "$RUNNER_TEMP/lab-venv/bin/activate"
           export PYTHONUNBUFFERED=1
+          export RUN_SEED="$GITHUB_RUN_ID"
           unset GITHUB_ENV GITHUB_OUTPUT GITHUB_PATH GITHUB_STATE GITHUB_STEP_SUMMARY GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
           export TG_BOT_TOKEN='' TG_CHAT_ID=''
           export V13_MASTER_HERO_CLIP="$RUNNER_TEMP/master-public-hero/telescope_swiftshader_6s.mp4"
-          export V13_MASTER_WHISPER_MODEL="$RUNNER_TEMP/master-whisper-base" 
+          export V13_MASTER_WHISPER_MODEL="$RUNNER_TEMP/master-whisper-base"
           # Never stream or upload private engine logs to the public runner.
           if bash scripts/lab_smoke.sh >"$RUNNER_TEMP/private-smoke.log" 2>&1; then
-            # Private output has already been delivered by the existing guarded script.
-            # Publish only sanitized aggregate counts; reject any flat-schematic
-            # fallback in this candidate gate, even if media encoding succeeds.
-            python - "$RUNNER_TEMP/private-smoke.log" <<'PYRICH'
-          import ast, re, sys
+            # Publish only sanitized aggregate gate counts; no private script or media.
+            python - "$RUNNER_TEMP/private-smoke.log" <<'PYDIRECTOR'
+          import json, re, sys, math
           from pathlib import Path
-          rows={}
-          names=("archival_record","archival_context","reference","ai","schematic")
-          for m in re.finditer(r"V13 rich board phase (\d+): (\{[^\r\n]+\})", Path(sys.argv[1]).read_text(errors="replace")):
-              idx=int(m.group(1)); row=ast.literal_eval(m.group(2))
-              if set(row)!=set(names) or any(type(row[k]) is not int or not 0<=row[k]<=3 for k in names):
-                  raise SystemExit("Invalid rich-board count record")
-              if sum(row.values())!=3 or (idx in rows and rows[idx]!=row):
-                  raise SystemExit("Invalid or inconsistent rich-board selection")
-              rows[idx]=row
-          if len(rows)!=4:
-              raise SystemExit("Expected four case-board count records; actual rich coverage not verified")
-          total={k:sum(row[k] for row in rows.values()) for k in names}
-          print("Rich-photo coverage: " + ", ".join(f"{k}={total[k]}" for k in names) + "; boards=4")
-          if total["schematic"]:
-              raise SystemExit("Rich-photo gate failed: schematic fallback used; private QA video is retained")
-          print("PASS: three distinct rich assets in each of four case boards")
-          PYRICH
-            echo 'Master passed: duration, verified hero, local Whisper tail and sampled frames, rich-photo coverage and private delivery.'
+          matches=re.findall(r"^V13 DIRECTOR_GATE: (\{[^\r\n]+\})$",Path(sys.argv[1]).read_text(errors="replace"),re.M)
+          if len(matches)!=1:
+              raise SystemExit("Missing or repeated director gate")
+          r=json.loads(matches[0])
+          expected={"styles","boards","hero","duplicates","seconds","cases","whisper","sampled"}
+          assert set(r)==expected
+          assert all(type(r[k]) is int for k in ("styles","boards","hero","duplicates","cases","sampled"))
+          assert 6<=r["styles"]<=12 and 1<=r["boards"]<=2 and 1<=r["hero"]<=2
+          assert r["duplicates"]==0 and 4<=r["cases"]<=5 and r["sampled"]>=r["styles"]
+          assert type(r["seconds"]) in (int,float) and math.isfinite(r["seconds"]) and 285<=r["seconds"]<=330
+          assert r["whisper"] is True
+          print("PASS: director QA " + json.dumps(r,separators=(",",":")))
+          PYDIRECTOR
+            echo 'Master passed: measured duration, style variety, source dedup, verified hero, local Whisper, sampled frames, private delivery.'
           else
             stage=$(cat "$RUNNER_TEMP/lab-smoke-stage" 2>/dev/null || true)
             case "$stage" in
