@@ -1,0 +1,478 @@
+name: V13 five-minute full-featured master candidate
+on:
+  workflow_dispatch:
+    inputs:
+      rich_run_id:
+        description: 'Successful rich-board gate run ID (only the approved run)'
+        required: true
+        type: string
+        default: '50257284370'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v13-real-smoke-single
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.actor == 'habiburmunshi314-eng' && github.triggering_actor == 'habiburmunshi314-eng' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      V13_LAB_CINEMATIC_BOARD: '1'
+      V13_LAB_BOARD_V2: '1'
+      V13_LAB_RICH_BOARD: '1'
+      V13_LAB_MASTER: '1'
+      LAB_ENGINE_SHA: '0cc232bdab3b5fe14b1504fb7c8edbd061c425a4'
+    steps:
+      - name: Verify approved public rich-board run passed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RICH_RUN_ID: ${{ inputs.rich_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RICH_RUN_ID" == '50257284370' ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RICH_RUN_ID" > "$RUNNER_TEMP/rich-gate.json"
+          python3 - "$RUNNER_TEMP/rich-gate.json" <<'PY'
+          import json,sys
+          p=json.load(open(sys.argv[1]))
+          assert p['id']==50257284370 and p['workflow_id']==458968654
+          assert p['head_sha']=='6613e779fbd70f291fec4e57ad0bcfb4e454c25d'
+          assert p['conclusion']=='success' and p['status']=='completed' and p['event']=='workflow_dispatch'
+          assert p['actor']['login']=='habiburmunshi314-eng' and p['head_branch']=='main'
+          print('PASS: approved rich-board gate')
+          PY
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify public FFmpeg archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --max-time 240 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-16-12-43/ffmpeg-N-130073-g2a475454f8-linux64-gpl.tar.xz' -o "$RUNNER_TEMP/ffmpeg.tar.xz"
+          printf '%s  %s\n' '9a931d80b6a1faf87e6f1d639f8828a2809786d89d23c7e7f381d81cd1dbefa1' "$RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/ffmpeg-bin"
+          python3 - "$RUNNER_TEMP" <<'PYCODE'
+          import pathlib, shutil, sys, tarfile
+          root = pathlib.Path(sys.argv[1])
+          with tarfile.open(root/'ffmpeg.tar.xz', 'r:xz') as t:
+              for name in ('ffmpeg', 'ffprobe'):
+                  found = [m for m in t.getmembers() if m.name.endswith('/bin/'+name)]
+                  assert len(found) == 1 and found[0].isfile()
+                  dest = root/'ffmpeg-bin'/name
+                  with t.extractfile(found[0]) as src, dest.open('xb') as dst:
+                      shutil.copyfileobj(src, dst)
+                  dest.chmod(0o755)
+          PYCODE
+          echo "$RUNNER_TEMP/ffmpeg-bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+        with:
+          repository: Moh4696/open-3d-skills
+          ref: abb53d2322de84e18c644c4fb43bbddd2cb6ca7e
+          path: upstream-3d
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned public dependencies only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+          ffmpeg -version
+          mkdir -p scene
+          npm install --prefix scene --ignore-scripts --no-audit --no-fund --save-exact three@0.169.0
+          cp upstream-3d/skills/render-reel/assets/reel.js scene/reel.js
+          cp upstream-3d/LICENSE scene/OPEN_3D_SKILLS_LICENSE.txt
+      - name: Construct original illustrative telescope scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > scene/index.html <<'HTML'
+          <!doctype html><html lang="en"><meta charset="utf-8">
+          <title>V13 telescope reconstruction</title><link rel="icon" href="data:,">
+          <style>
+          *{box-sizing:border-box}html,body{margin:0;overflow:hidden;background:#090e16;color:#cbdbe8;font:14px monospace}
+          canvas{display:block;position:absolute;inset:0}header,footer{position:absolute;z-index:2;left:5%;right:5%;letter-spacing:2px}
+          header{top:7%;font-size:20px;color:#e5eaf1}header b{color:#ef785b}
+          footer{bottom:7%;font-size:12px;color:#a0b5c5}
+          </style>
+          <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+          <header><b>UNKNOWN DETECTIVE</b> &nbsp; / &nbsp; TELESCOPE SCAN</header>
+          <footer>ILLUSTRATIVE 3D RECONSTRUCTION &nbsp; | &nbsp; NOT AN ORIGINAL CASE RECORD</footer>
+          <script type="module">
+          import * as THREE from 'three';
+          import {solidsOf, wireframe, materialize, ramp} from './reel.js';
+          const scene=new THREE.Scene();
+          scene.background=new THREE.Color(0x090e16); scene.fog=new THREE.Fog(0x090e16,13,28);
+          const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+          renderer.setPixelRatio(1); renderer.setSize(innerWidth,innerHeight);
+          renderer.localClippingEnabled=true; renderer.toneMapping=THREE.ACESFilmicToneMapping;
+          document.body.appendChild(renderer.domElement);
+          const gl=renderer.getContext();
+          if(!(gl instanceof WebGL2RenderingContext)) throw Error('WebGL2 unavailable');
+          const ext=gl.getExtension('WEBGL_debug_renderer_info');
+          window.__gpu=ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+          if(!/swiftshader/i.test(window.__gpu)) throw Error('Expected SwiftShader: '+window.__gpu);
+          const camera=new THREE.PerspectiveCamera(40,innerWidth/innerHeight,0.1,50);
+          scene.add(new THREE.HemisphereLight(0xb8d9f1,0x261b23,2.1));
+          for(const [p,c,k] of [[[4,6,4],0xb7e3ff,5], [[-4,3,-3],0xe9613a,4]]) {
+             const light=new THREE.DirectionalLight(c,k);light.position.set(...p);scene.add(light);
+          }
+          const ground=new THREE.Mesh(new THREE.PlaneGeometry(30,30),new THREE.MeshStandardMaterial({color:0x111925,roughness:0.78}));
+          ground.rotation.x=-Math.PI/2;ground.position.y=-0.03;scene.add(ground);
+          const grid=new THREE.GridHelper(24,24,0x335369,0x1b2c3e);grid.position.y=0.005;scene.add(grid);
+          const root=new THREE.Group();scene.add(root);
+          const steel=new THREE.MeshStandardMaterial({color:0x718b9d,roughness:.38,metalness:.65,side:THREE.DoubleSide});
+          const shell=new THREE.MeshStandardMaterial({color:0xc3cbd0,roughness:.32,metalness:.62,side:THREE.DoubleSide});
+          const copper=new THREE.MeshStandardMaterial({color:0xa96037,roughness:.36,metalness:.76});
+          const dark=new THREE.MeshStandardMaterial({color:0x313a45,roughness:.55,metalness:.4});
+          function part(g,m,x,y,z){let o=new THREE.Mesh(g,m);o.position.set(x,y,z);root.add(o);return o;}
+          function rod(a,b,r,m){const A=new THREE.Vector3(...a),B=new THREE.Vector3(...b),d=B.clone().sub(A);let o=part(new THREE.CylinderGeometry(r,r,d.length(),12),m,...A.clone().add(B).multiplyScalar(.5).toArray());o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());return o;}
+          part(new THREE.CylinderGeometry(1.6,1.8,.23,48),dark,0,.12,0);
+          part(new THREE.CylinderGeometry(.39,.65,1.6,24),steel,0,1,0);
+          let pts=[];for(let i=0;i<=24;i++){const r=i/24*2.45;pts.push(new THREE.Vector2(r,.125*r*r));}
+          part(new THREE.LatheGeometry(pts,64),shell,0,2.02,0);
+          let rim=part(new THREE.TorusGeometry(2.45,.055,10,64),steel,0,2.02+.125*2.45**2,0);rim.rotation.x=Math.PI/2;
+          for(let i=0;i<8;i++){let a=i*Math.PI/4;rod([2.3*Math.cos(a),2.68,2.3*Math.sin(a)],[0,4.05,0],.045,steel);}
+          part(new THREE.CylinderGeometry(.22,.16,.6,24),copper,0,3.96,0);
+          part(new THREE.CylinderGeometry(.15,.25,.2,24),dark,0,4.28,0);
+          for(let i=0;i<12;i++){let a=i*Math.PI/6;rod([2.35*Math.cos(a),2.02+.125*2.35**2,2.35*Math.sin(a)],[.44*Math.cos(a),1.83,.44*Math.sin(a)],.033,steel);}
+          const solids=solidsOf(root);
+          const wire=wireframe(solids,{from:[-1,0,0],axis:[1,0,0],occlude:false,threshold:1});
+          const solid=materialize(solids,{axis:[1,0,0]});
+          scene.add(wire.group);
+          function render(t){
+             let az=0.75+0.65*t/6; camera.position.set(8.7*Math.cos(az),5.3+0.38*Math.sin(t*.8),8.7*Math.sin(az));camera.lookAt(0,2.05,0);
+             wire.reveal(.18+1.02*ramp(t,0,1.55,'io2'));
+             let sweep=3.2-6.4*ramp(t,1.8,4.8,'io2');solid.set(sweep);wire.clip(sweep);
+             renderer.render(scene,camera);gl.finish();
+             if(gl.getError()!==gl.NO_ERROR) throw Error('WebGL error');
+          }
+          window.__recordFrame=render;render(0);window.__ready=true;
+          </script></html>
+          HTML
+      - name: Capture six virtual seconds with upstream frame-capture clock
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          python -m http.server 8765 --bind 127.0.0.1 --directory scene > /tmp/scene-http.log 2>&1 &
+          srv=$!
+          trap 'kill "$srv" || true' EXIT
+          python - <<'PY'
+          import hashlib
+          import importlib.util
+          import json
+          import pathlib
+          import subprocess
+          import time
+          from playwright.sync_api import sync_playwright
+          pth=pathlib.Path('upstream-3d/skills/frame-capture/scripts/record.py')
+          spec=importlib.util.spec_from_file_location('upstream_record',pth)
+          record=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(record)
+          out='output/telescope_swiftshader_6s.mp4'
+          flags=['--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']
+          errors=[]; digests=set(); fps=60; count=6*fps
+          with sync_playwright() as p:
+              browser=p.chromium.launch(args=flags,headless=True)
+              page=browser.new_page(viewport={'width':960,'height':540},device_scale_factor=1)
+              page.on('pageerror',lambda e:errors.append(str(e)))
+              page.on('console',lambda msg:errors.append(msg.text) if msg.type=='error' else None)
+              page.add_init_script(record.CLOCK)
+              page.goto('http://127.0.0.1:8765/?record=1',wait_until='load')
+              until=time.monotonic()+30
+              while not page.evaluate('() => window.__ready === true'):
+                  if errors or time.monotonic()>until:
+                      raise RuntimeError('Three.js did not initialize: '+repr(errors))
+                  page.evaluate('window.__step(1000/60,null)')
+              renderer=page.evaluate('window.__gpu')
+              assert 'swiftshader' in renderer.lower(),renderer
+              page.evaluate('window.__arm()')
+              cmd=['ffmpeg','-v','error','-y','-f','image2pipe','-framerate',str(fps),'-c:v','png','-i','-','-c:v','libx264','-preset','fast','-crf','17','-pix_fmt','yuv420p','-movflags','+faststart','-an',out]
+              enc=subprocess.Popen(cmd,stdin=subprocess.PIPE)
+              try:
+                  for i in range(count):
+                      page.evaluate('window.__step(1000/60,null)')
+                      png=record.shoot(page)
+                      digests.add(hashlib.sha256(png).hexdigest())
+                      enc.stdin.write(png)
+                      if errors: raise RuntimeError(repr(errors))
+              finally:
+                  enc.stdin.close()
+                  status=enc.wait()
+                  browser.close()
+              assert status==0,status
+          assert len(digests)>=int(count*.98),f'Unexpected duplicate frames: {len(digests)}/{count}'
+          probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_streams','-of','json',out],text=True))['streams'][0]
+          assert int(probe['nb_frames'])==count and probe['r_frame_rate']=='60/1',probe
+          assert abs(float(probe['duration'])-6)<0.02,probe
+          assert probe['width']==960 and probe['height']==540,probe
+          subprocess.run(['ffmpeg','-v','error','-i',out,'-f','null','-'],check=True)
+          result={'result':'PASS','renderer':renderer,'duration_s':float(probe['duration']),'frames':count,'distinct_png_frames':len(digests),'fps':60,'upstream':'abb53d2322de84e18c644c4fb43bbddd2cb6ca7e','scene':'original illustrative telescope; no private media or API calls'}
+          pathlib.Path('output/verification.json').write_text(json.dumps(result,indent=2)+'\n')
+          print(json.dumps(result,indent=2))
+          PY
+          cp scene/OPEN_3D_SKILLS_LICENSE.txt output/
+          cp scene/node_modules/three/LICENSE output/THREE_LICENSE.txt
+      - name: Stage only verified illustrative hero media
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/master-public-hero"
+          cp output/telescope_swiftshader_6s.mp4 "$RUNNER_TEMP/master-public-hero/"
+          cp output/verification.json "$RUNNER_TEMP/master-public-hero/"
+      - name: Checkout pinned private lab snapshot
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          (
+            [[ -n "$GH_TOKEN" ]]
+            [[ "$(gh repo view 'habiburmunshi314-eng/content-factory-lab' --json visibility --jq .visibility)" == PRIVATE ]]
+            mkdir "$RUNNER_TEMP/private-lab"
+            cd "$RUNNER_TEMP/private-lab"
+            git init -q
+            git remote add origin 'https://github.com/habiburmunshi314-eng/content-factory-lab.git'
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --no-tags --depth=1 origin "$LAB_ENGINE_SHA"
+            git checkout --detach FETCH_HEAD
+            [[ "$(git rev-parse HEAD)" == "$LAB_ENGINE_SHA" ]]
+          ) >"$RUNNER_TEMP/private-checkout.log" 2>&1 || { echo 'Private checkout rejected; check lab token permissions.'; exit 1; }
+          echo 'Pinned private checkout verified.'
+      - name: Install exact dependencies and offline guard checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          (
+            cd "$RUNNER_TEMP/private-lab"
+            python -m venv "$RUNNER_TEMP/lab-venv"
+            source "$RUNNER_TEMP/lab-venv/bin/activate"
+            python -m pip install --only-binary=:all: --no-deps -r requirements-v13.lock
+            python -m pip install -c requirements-v13.lock 'faster-whisper==1.2.1'
+            python -m pip check
+            python -c 'from faster_whisper import WhisperModel' 
+            python -c 'import requests,numpy,cv2,PIL,edge_tts,json_repair,onnxruntime'
+            bash -n scripts/lab_smoke.sh
+            python -m py_compile matrix_v85.py engine_v72/v13_lab_smoke_guard.py engine_v72/v13_lab_master.py engine_v72/stage1_cinema.py
+            python -B -m unittest discover -s tests -p 'test_v13_lab_*.py'
+          ) >"$RUNNER_TEMP/private-setup.log" 2>&1 || { echo 'Offline guard or dependency check failed; no generation attempted.'; exit 1; }
+          echo 'Dependencies and duration guard checks passed.'
+      - name: Prepare local CPU Whisper model before creative generation
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          source "$RUNNER_TEMP/lab-venv/bin/activate"
+          unset HF_TOKEN HUGGING_FACE_HUB_TOKEN
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          from faster_whisper import WhisperModel
+          import os
+          path=os.path.join(os.environ["RUNNER_TEMP"],"master-whisper-base")
+          snapshot_download(repo_id="Systran/faster-whisper-base",local_dir=path,token=False)
+          WhisperModel(path,device="cpu",compute_type="int8",local_files_only=True)
+          print("PASS: local CPU Whisper model loaded")
+          PY
+      - name: Same-run private checkpoint preflight (no AI)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          unset GITHUB_ENV GITHUB_OUTPUT GITHUB_PATH GITHUB_STATE GITHUB_STEP_SUMMARY GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess, sys, tempfile, traceback
+          REPO = "habiburmunshi314-eng/content-factory-lab"
+          SHA = "0cc232bdab3b5fe14b1504fb7c8edbd061c425a4"
+          run = os.environ["GITHUB_RUN_ID"]
+          if not re.fullmatch(r"[1-9][0-9]*", run):
+              raise SystemExit("Invalid run ID")
+          TAG = "v13-matrix-" + run + "-1"
+          stage = "credentials"
+          confirmed_private = False
+          release_verified = False
+          details = []
+          redact = None
+
+          def call(label, *args):
+              try:
+                  p = subprocess.run(["gh", *args], capture_output=True, timeout=55)
+              except subprocess.TimeoutExpired:
+                  details.append(label + ": timeout")
+                  raise RuntimeError(label + ": timeout") from None
+              if p.returncode:
+                  err = p.stderr.decode("utf-8", errors="replace")
+                  details.append(label + ": " + err[:3000])
+                  codes = re.findall(r"(?i)(?:HTTP|status(?: code)?)\s*[:(]?\s*([45][0-9]{2})", err)
+                  safe = "HTTP " + ",".join(sorted(set(codes))) if codes else "CLI exit " + str(p.returncode)
+                  raise RuntimeError(label + ": " + safe)
+              return p.stdout
+
+          def release_json(tag):
+              return json.loads(call("release metadata", "api", "repos/" + REPO + "/releases/tags/" + tag))
+
+          def verify_release():
+              data = release_json(TAG)
+              ref = json.loads(call("tag identity", "api", "repos/" + REPO + "/git/ref/tags/" + TAG))
+              obj = ref.get("object", {})
+              if data.get("tag_name") != TAG or obj.get("type") != "commit" or obj.get("sha") != SHA:
+                  raise RuntimeError("tag identity mismatch")
+              return data
+
+          try:
+              if not os.environ.get("GH_TOKEN"):
+                  raise RuntimeError("lab token missing")
+              info = json.loads(call("private visibility", "api", "repos/" + REPO))
+              if info.get("visibility") != "private":
+                  raise RuntimeError("private visibility not confirmed")
+              confirmed_private = True
+              print("PASS: lab access and private visibility", flush=True)
+              with tempfile.TemporaryDirectory(prefix="checkpoint-probe-", dir=os.environ["RUNNER_TEMP"]) as tmp:
+                  stage = "pinned modules"
+                  root = pathlib.Path(tmp)
+                  for name in ("__init__.py", "v13_checkpoint.py", "v13_lab_smoke_guard.py", "v13_lab_script_import.py", "v13_lab_diagnostics.py", "v13_lab_board_policy.py", "v13_lab_master.py"):
+                      path = root / "engine_v72" / name
+                      path.parent.mkdir(exist_ok=True)
+                      path.write_bytes(call("pinned source fetch", "api", "-H", "Accept: application/vnd.github.raw+json", "repos/" + REPO + "/contents/engine_v72/" + name + "?ref=" + SHA))
+                  sys.path.insert(0, tmp)
+                  from engine_v72 import v13_checkpoint as cp
+                  from engine_v72.v13_lab_diagnostics import redact
+                  from engine_v72.v13_lab_master import TOPIC, FORMAT, MODE, check_request, check_duration
+                  class ObservedBackend(cp.ReleaseBackend):
+                      def gh(self, *args):
+                          if self.repo != REPO:
+                              raise RuntimeError("unexpected destination")
+                          op = " ".join(args[:2])
+                          if op not in ("release view", "release upload", "release download"):
+                              raise RuntimeError("unexpected operation")
+                          return call(op, *args, "-R", self.repo)
+                  cp.ReleaseBackend = ObservedBackend
+                  stage = "release creation"
+                  try:
+                      call("release create", "release", "create", TAG, "-R", REPO, "--target", SHA, "--prerelease", "--title", "V13 five-minute candidate checkpoint", "--notes", "Preflight: no creative API used yet.")
+                  except RuntimeError:
+                      # A server may accept creation but lose its response.
+                      verify_release()
+                  verify_release()
+                  release_verified = True
+                  print("PASS: private release and exact tag", flush=True)
+                  stage = "checkpoint identity"
+                  ctx = cp.context(TAG, SHA, cp.input_hash(TOPIC,FORMAT,MODE))
+                  store = cp.Store(ObservedBackend(REPO,TAG),ctx)
+                  store.initialize(False)
+                  store.initialize(True)
+                  print("PASS: identity ZIP upload and verified download", flush=True)
+                  stage = "synthetic record"
+                  payload = {"probe":"synthetic only","run":run}
+                  store.save_json("probe", "synthetic", payload)
+                  if store.load_json("probe","synthetic") != payload:
+                      raise RuntimeError("synthetic record mismatch")
+                  print("PASS: synthetic ZIP SHA-256 integrity", flush=True)
+                  stage = "five-minute duration policy"
+                  check_request(TOPIC,FORMAT,MODE)
+                  check_duration(300)
+                  for invalid in (108.4,1500):
+                      try:
+                          check_duration(invalid)
+                      except ValueError:
+                          continue
+                      raise RuntimeError("Unsafe master duration accepted")
+                  print("PASS: master duration guard; no script generated")
+                  stage = "diagnostic roundtrip"
+                  marker = "Same-run preflight passed. Master candidate authorized."
+                  call("release edit", "release", "edit", TAG, "-R", REPO, "--notes", marker)
+                  if release_json(TAG).get("body") != marker:
+                      raise RuntimeError("diagnostic notes mismatch")
+                  print("PASS: private diagnostic notes write/read", flush=True)
+                  print("PASS: no script generation, TTS, image or video provider calls", flush=True)
+          except Exception as exc:
+              category = re.search(r"(?:HTTP [45]\d\d(?:,[45]\d\d)*|CLI exit \d+|timeout)$", str(exc))
+              print("FAIL: "+stage+"; "+type(exc).__name__+("; "+category.group(0) if category else ""), flush=True)
+              if confirmed_private and release_verified:
+                  try:
+                      note = "Probe failed at "+stage+"\n"
+                      if redact:
+                          note += redact("".join(traceback.format_exception(type(exc),exc,exc.__traceback__))+"\n"+"\n".join(details))[-12000:]
+                      with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=os.environ["RUNNER_TEMP"]) as f:
+                          f.write(note); f.flush()
+                          call("diagnostic edit", "release", "edit", TAG, "-R", REPO, "--notes-file", f.name)
+                      print("Private diagnostic notes saved", flush=True)
+                  except Exception:
+                      print("Private diagnostic notes unavailable", flush=True)
+              raise SystemExit(1)
+          PY
+      - name: Render five-minute full-featured master and deliver privately
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_TOKENS_POOL: ${{ secrets.HF_TOKENS_POOL }}
+          HF_ACTIVE_ROUTE: ${{ secrets.HF_ACTIVE_ROUTE }}
+          CF_WORKERS_POOL: ${{ secrets.CF_WORKERS_POOL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/private-lab"
+          source "$RUNNER_TEMP/lab-venv/bin/activate"
+          export PYTHONUNBUFFERED=1
+          unset GITHUB_ENV GITHUB_OUTPUT GITHUB_PATH GITHUB_STATE GITHUB_STEP_SUMMARY GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          export TG_BOT_TOKEN='' TG_CHAT_ID=''
+          export V13_MASTER_HERO_CLIP="$RUNNER_TEMP/master-public-hero/telescope_swiftshader_6s.mp4"
+          export V13_MASTER_WHISPER_MODEL="$RUNNER_TEMP/master-whisper-base" 
+          # Never stream or upload private engine logs to the public runner.
+          if bash scripts/lab_smoke.sh >"$RUNNER_TEMP/private-smoke.log" 2>&1; then
+            # Private output has already been delivered by the existing guarded script.
+            # Publish only sanitized aggregate counts; reject any flat-schematic
+            # fallback in this candidate gate, even if media encoding succeeds.
+            python - "$RUNNER_TEMP/private-smoke.log" <<'PYRICH'
+          import ast, re, sys
+          from pathlib import Path
+          rows={}
+          names=("archival_record","archival_context","reference","ai","schematic")
+          for m in re.finditer(r"V13 rich board phase (\d+): (\{[^\r\n]+\})", Path(sys.argv[1]).read_text(errors="replace")):
+              idx=int(m.group(1)); row=ast.literal_eval(m.group(2))
+              if set(row)!=set(names) or any(type(row[k]) is not int or not 0<=row[k]<=3 for k in names):
+                  raise SystemExit("Invalid rich-board count record")
+              if sum(row.values())!=3 or (idx in rows and rows[idx]!=row):
+                  raise SystemExit("Invalid or inconsistent rich-board selection")
+              rows[idx]=row
+          if len(rows)!=4:
+              raise SystemExit("Expected four case-board count records; actual rich coverage not verified")
+          total={k:sum(row[k] for row in rows.values()) for k in names}
+          print("Rich-photo coverage: " + ", ".join(f"{k}={total[k]}" for k in names) + "; boards=4")
+          if total["schematic"]:
+              raise SystemExit("Rich-photo gate failed: schematic fallback used; private QA video is retained")
+          print("PASS: three distinct rich assets in each of four case boards")
+          PYRICH
+            echo 'Master passed: duration, verified hero, local Whisper tail and sampled frames, rich-photo coverage and private delivery.'
+          else
+            stage=$(cat "$RUNNER_TEMP/lab-smoke-stage" 2>/dev/null || true)
+            case "$stage" in
+              guards|checkpoint|prep|shard-0|shard-1|shard-2|shard-3|merge|delivery) echo "Smoke stopped at $stage. No automatic retry." ;;
+              *) echo 'Smoke preflight rejected. No automatic retry.' ;;
+            esac
+            if [[ -f "$RUNNER_TEMP/lab-smoke-diagnostic-status" ]]; then
+              echo 'Redacted traceback or failure stage saved privately.'
+            else
+              echo 'Private diagnostic delivery not confirmed.'
+            fi
+            exit 1
+          fi
+      - name: Remove private working files
+        if: always()
+        shell: bash
+        run: |
+          rm -rf -- "$RUNNER_TEMP/private-lab" "$RUNNER_TEMP/master-public-hero" "$RUNNER_TEMP/master-whisper-base" "$RUNNER_TEMP/private-checkout.log" "$RUNNER_TEMP/private-setup.log" "$RUNNER_TEMP/private-smoke.log" "$RUNNER_TEMP/lab-smoke-stage" "$RUNNER_TEMP/lab-smoke-traceback.txt" "$RUNNER_TEMP/lab-smoke-diagnostic.txt" "$RUNNER_TEMP/lab-smoke-diagnostic-status"
+
