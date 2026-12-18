@@ -3,10 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       rich_run_id:
-        description: 'Successful rich-board gate run ID (only the approved run)'
+        description: 'Successful corrected rich-board gate run ID'
         required: true
         type: string
-        default: '50257284370'
 permissions:
   contents: read
   actions: read
@@ -23,7 +22,7 @@ jobs:
       V13_LAB_BOARD_V2: '1'
       V13_LAB_RICH_BOARD: '1'
       V13_LAB_MASTER: '1'
-      LAB_ENGINE_SHA: '0cc232bdab3b5fe14b1504fb7c8edbd061c425a4'
+      LAB_ENGINE_SHA: '0146ea391ec260d38dbda8de3e1e1d2b349dd9a3'
     steps:
       - name: Verify approved public rich-board run passed
         shell: bash
@@ -32,17 +31,23 @@ jobs:
           RICH_RUN_ID: ${{ inputs.rich_run_id }}
         run: |
           set -euo pipefail
-          [[ "$RICH_RUN_ID" == '50257284370' ]]
+          [[ "$RICH_RUN_ID" =~ ^[0-9]+$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RICH_RUN_ID" > "$RUNNER_TEMP/rich-gate.json"
-          python3 - "$RUNNER_TEMP/rich-gate.json" <<'PY'
-          import json,sys
+          python3 - "$RUNNER_TEMP/rich-gate.json" "$RICH_RUN_ID" > "$RUNNER_TEMP/rich-gate-head.txt" <<'PY'
+          import json,re,sys
           p=json.load(open(sys.argv[1]))
-          assert p['id']==50257284370 and p['workflow_id']==458968654
-          assert p['head_sha']=='6613e779fbd70f291fec4e57ad0bcfb4e454c25d'
+          assert p['id']==int(sys.argv[2]) and p['workflow_id']==458968654
+          assert re.fullmatch(r'[0-9a-f]{40}',p['head_sha'])
           assert p['conclusion']=='success' and p['status']=='completed' and p['event']=='workflow_dispatch'
-          assert p['actor']['login']=='habiburmunshi314-eng' and p['head_branch']=='main'
-          print('PASS: approved rich-board gate')
+          assert p['actor']['login']=='habiburmunshi314-eng' and p['head_branch']=='main' and p['run_attempt']==1
+          print(p['head_sha'])
           PY
+          RICH_HEAD="$(cat "$RUNNER_TEMP/rich-gate-head.txt")"
+          # Match the exact corrected rich workflow blob used by the successful run,
+          # even if unrelated public commits were made after it was published.
+          WORKFLOW_BLOB="$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/smoke_cinematic_rich_board.yml?ref=$RICH_HEAD" --jq '.sha')"
+          [[ "$WORKFLOW_BLOB" == '1493c0767ee467f8be81dc3840d4ddd4092b3643' ]]
+          echo 'PASS: corrected rich-board gate'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -290,7 +295,7 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib, re, subprocess, sys, tempfile, traceback
           REPO = "habiburmunshi314-eng/content-factory-lab"
-          SHA = "0cc232bdab3b5fe14b1504fb7c8edbd061c425a4"
+          SHA = "0146ea391ec260d38dbda8de3e1e1d2b349dd9a3"
           run = os.environ["GITHUB_RUN_ID"]
           if not re.fullmatch(r"[1-9][0-9]*", run):
               raise SystemExit("Invalid run ID")
