@@ -14,7 +14,7 @@ jobs:
     env:
       V13_LAB_CINEMATIC_BOARD: '1'
       V13_LAB_BOARD_V2: '1'
-      LAB_ENGINE_SHA: '7d5a972aec13cb8377c9c24e06c7c09970e3fba4'
+      LAB_ENGINE_SHA: 'c8115804103774a7c89f36696bdaa82e20b39a08'
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -86,7 +86,7 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib, re, subprocess, sys, tempfile, traceback
           REPO = "habiburmunshi314-eng/content-factory-lab"
-          SHA = "7d5a972aec13cb8377c9c24e06c7c09970e3fba4"
+          SHA = "c8115804103774a7c89f36696bdaa82e20b39a08"
           run = os.environ["GITHUB_RUN_ID"]
           if not re.fullmatch(r"[1-9][0-9]*", run):
               raise SystemExit("Invalid run ID")
