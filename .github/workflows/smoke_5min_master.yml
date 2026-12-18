@@ -23,7 +23,7 @@ jobs:
       V13_LAB_RICH_BOARD: '1'
       V13_LAB_MASTER: '1'
       V13_LAB_DIRECTOR: '1'
-      LAB_ENGINE_SHA: 'c84fe44e4dc478534a4e1da7ca87fa08e55315b3'
+      LAB_ENGINE_SHA: '7ea264f372ac7a15224c62c323609be216568e0f'
     steps:
       - name: Verify approved public rich-board run passed
         shell: bash
@@ -296,7 +296,7 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib, re, subprocess, sys, tempfile, traceback
           REPO = "habiburmunshi314-eng/content-factory-lab"
-          SHA = "c84fe44e4dc478534a4e1da7ca87fa08e55315b3"
+          SHA = "7ea264f372ac7a15224c62c323609be216568e0f"
           run = os.environ["GITHUB_RUN_ID"]
           if not re.fullmatch(r"[1-9][0-9]*", run):
               raise SystemExit("Invalid run ID")
