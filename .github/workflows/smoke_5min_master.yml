@@ -23,7 +23,7 @@ jobs:
       V13_LAB_RICH_BOARD: '1'
       V13_LAB_MASTER: '1'
       V13_LAB_DIRECTOR: '1'
-      LAB_ENGINE_SHA: 'eaff293e13c298dd4e8880bd2c5ba42ff64bc8f4'
+      LAB_ENGINE_SHA: '3b3134efadf56f4cd78cb444edec77bb117eae4b'
     steps:
       - name: Verify approved public rich-board run passed
         shell: bash
@@ -281,7 +281,7 @@ jobs:
           from faster_whisper import WhisperModel
           import os
           path=os.path.join(os.environ["RUNNER_TEMP"],"master-whisper-base")
-          snapshot_download(repo_id="Systran/faster-whisper-base",local_dir=path,token=False)
+          snapshot_download(repo_id="Systran/faster-whisper-small",local_dir=path,token=False)
           WhisperModel(path,device="cpu",compute_type="int8",local_files_only=True)
           print("PASS: local CPU Whisper model loaded")
           PY
@@ -296,7 +296,7 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib, re, subprocess, sys, tempfile, traceback
           REPO = "habiburmunshi314-eng/content-factory-lab"
-          SHA = "eaff293e13c298dd4e8880bd2c5ba42ff64bc8f4"
+          SHA = "3b3134efadf56f4cd78cb444edec77bb117eae4b"
           run = os.environ["GITHUB_RUN_ID"]
           if not re.fullmatch(r"[1-9][0-9]*", run):
               raise SystemExit("Invalid run ID")
@@ -453,7 +453,7 @@ jobs:
           assert all(type(r[k]) is int for k in ("styles","boards","hero","duplicates","cases","sampled"))
           assert 6<=r["styles"]<=12 and 1<=r["boards"]<=2 and 1<=r["hero"]<=2
           assert r["duplicates"]==0 and 4<=r["cases"]<=5 and r["sampled"]>=r["styles"]
-          assert type(r["seconds"]) in (int,float) and math.isfinite(r["seconds"]) and 165<=r["seconds"]<=420
+          assert type(r["seconds"]) in (int,float) and math.isfinite(r["seconds"]) and 285<=r["seconds"]<=330
           assert r["whisper"] is True
           print("PASS: director QA " + json.dumps(r,separators=(",",":")))
           PYDIRECTOR
