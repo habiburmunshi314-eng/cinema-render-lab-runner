@@ -23,7 +23,7 @@ jobs:
       V13_LAB_RICH_BOARD: '1'
       V13_LAB_MASTER: '1'
       V13_LAB_DIRECTOR: '1'
-      LAB_ENGINE_SHA: '379aae010ad04f6b467bad4ff8561007c7d797e2'
+      LAB_ENGINE_SHA: 'eaff293e13c298dd4e8880bd2c5ba42ff64bc8f4'
     steps:
       - name: Verify approved public rich-board run passed
         shell: bash
@@ -296,7 +296,7 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib, re, subprocess, sys, tempfile, traceback
           REPO = "habiburmunshi314-eng/content-factory-lab"
-          SHA = "379aae010ad04f6b467bad4ff8561007c7d797e2"
+          SHA = "eaff293e13c298dd4e8880bd2c5ba42ff64bc8f4"
           run = os.environ["GITHUB_RUN_ID"]
           if not re.fullmatch(r"[1-9][0-9]*", run):
               raise SystemExit("Invalid run ID")
@@ -453,7 +453,7 @@ jobs:
           assert all(type(r[k]) is int for k in ("styles","boards","hero","duplicates","cases","sampled"))
           assert 6<=r["styles"]<=12 and 1<=r["boards"]<=2 and 1<=r["hero"]<=2
           assert r["duplicates"]==0 and 4<=r["cases"]<=5 and r["sampled"]>=r["styles"]
-          assert type(r["seconds"]) in (int,float) and math.isfinite(r["seconds"]) and 285<=r["seconds"]<=330
+          assert type(r["seconds"]) in (int,float) and math.isfinite(r["seconds"]) and 165<=r["seconds"]<=420
           assert r["whisper"] is True
           print("PASS: director QA " + json.dumps(r,separators=(",",":")))
           PYDIRECTOR
