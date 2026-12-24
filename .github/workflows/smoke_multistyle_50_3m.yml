@@ -1,0 +1,176 @@
+name: V13 3-4 Min Multi-Style 50 + Blind-85 Voiced Master
+
+on:
+  workflow_dispatch:
+    inputs:
+      case_topic:
+        description: 'Topic (Default test topic pre-filled)'
+        required: true
+        default: 'Forbidden Space Signals, Vanished Flights & Scientific Anomalies Iceberg'
+      target_cases:
+        description: 'Number of real cases between Intro & Outro (6 = ~3.5 to 4 min)'
+        required: true
+        default: '6'
+      lab_ref:
+        description: 'Private content-factory-lab branch or SHA'
+        required: true
+        default: 'lab-multistyle-50-v1'
+
+permissions:
+  contents: read
+
+jobs:
+  prep_script_voice_blind85:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Ephemeral Checkout of Private Lab
+        uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ inputs.lab_ref }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python & FFmpeg Prep Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
+          pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+
+      - name: Generate Hinglish Script + Sadachbia Voice + 3-AI Blind-85 Style Council
+        env:
+          PYTHONUNBUFFERED: '1'
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
+          GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          python3 -m engine_v72.v13_multistyle_50_test             --mode prep             --topic "${{ inputs.case_topic }}"             --target-cases "${{ inputs.target_cases }}"             --bundle-dir ms_bundle
+          tar -cf /tmp/ms_bundle.tar ms_bundle
+          # Scrub private repository source before artifact step
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          mv /tmp/ms_bundle.tar ./ms_bundle.tar
+
+      - name: Upload Ephemeral Prep Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ms-prep-bundle
+          path: ms_bundle.tar
+          retention-days: 1
+
+  render_swiftshader_shards:
+    needs: prep_script_voice_blind85
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: Ephemeral Checkout of Private Lab
+        uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ inputs.lab_ref }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install SwiftShader Browser, Three.js Engine & Python Deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-inter fonts-jetbrains-mono fonts-dejavu-core || true
+          npm --prefix style_engine_50 ci
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+            npx --prefix style_engine_50 playwright install --with-deps chromium
+          fi
+          pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+
+      - name: Download Prep Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ms-prep-bundle
+          path: .
+
+      - name: Render Voiced-Timed Three.js/Canvas Shard ${{ matrix.shard }}/4
+        run: |
+          tar -xf ms_bundle.tar && rm -f ms_bundle.tar
+          python3 -m engine_v72.v13_multistyle_50_test             --mode shard             --bundle-dir ms_bundle             --shard-dir ms_shard_out_${{ matrix.shard }}             --shard-idx ${{ matrix.shard }}             --shard-count 4
+          mv ms_shard_out_${{ matrix.shard }} /tmp/ms_shard_out_${{ matrix.shard }}
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          mv /tmp/ms_shard_out_${{ matrix.shard }} ./ms_shard_out_${{ matrix.shard }}
+
+      - name: Upload Rendered Shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: ms-shard-${{ matrix.shard }}
+          path: ms_shard_out_${{ matrix.shard }}/*
+          retention-days: 1
+
+  merge_voiced_master:
+    needs: [prep_script_voice_blind85, render_swiftshader_shards]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Ephemeral Checkout of Private Lab
+        uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ inputs.lab_ref }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download Prep & All 4 Shards
+        uses: actions/download-artifact@v4
+        with:
+          path: dl_artifacts
+
+      - name: Mix Vault BGM + -13.8 LUFS Master + Scrub Private Tree
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+          tar -xf dl_artifacts/ms-prep-bundle/ms_bundle.tar
+          mkdir -p ms_all_shards
+          cp -r dl_artifacts/ms-shard-* ms_all_shards/
+
+          python3 -m engine_v72.v13_multistyle_50_test             --mode merge             --bundle-dir ms_bundle             --shards-root ms_all_shards             --shard-count 4             --out-dir /tmp/final_multistyle_deliver
+
+          # Deliver privately to content-factory-lab Releases using LAB_REPO_PAT & clean workspace
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          mv /tmp/final_multistyle_deliver ./final_deliver
+          ls -lh final_deliver/
+
+      - name: Upload Private Release to content-factory-lab
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          cd final_deliver
+          zip -0 "V13_MultiStyle50_${{ github.run_id }}.zip" *.mp4 *.json
+          gh release create "lab-ms50-${{ github.run_id }}" "V13_MultiStyle50_${{ github.run_id }}.zip"             -R habiburmunshi314-eng/content-factory-lab             --prerelease             --title "V13 Multi-Style 50 Blind-85 Master #${{ github.run_id }}"             --notes "Voiced Sadachbia + 50-Style Blind-85 Council 3.5-Min Test"
+
+      - name: Upload Sanitized Final MP4 & Blind-85 Scorecard Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: V13-MultiStyle50-Voiced-Master-${{ github.run_id }}
+          path: |
+            final_deliver/*.mp4
+            final_deliver/blind85_multistyle_report.json
+          retention-days: 7
