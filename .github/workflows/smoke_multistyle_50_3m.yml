@@ -1,28 +1,28 @@
-name: V13 3-4 Min Multi-Style 50 + Blind-85 Voiced Master
+name: V13 Full 50-Style Hardcoded + Real Archival Photos (8-Shard Parallel)
 
 on:
   workflow_dispatch:
     inputs:
       case_topic:
-        description: 'Topic (Default test topic pre-filled)'
+        description: 'Mystery / Iceberg Topic'
         required: true
         default: 'Forbidden Space Signals, Vanished Flights & Scientific Anomalies Iceberg'
-      target_cases:
-        description: 'Number of real cases between Intro & Outro (6 = ~3.5 to 4 min)'
+      max_cases:
+        description: 'Uncut real cases to keep (7 = ~7.5-9.5m variable depth, 0 = all 16-25 cases)'
         required: true
-        default: '6'
+        default: '7'
       lab_ref:
-        description: 'Private content-factory-lab branch or SHA'
+        description: 'Private content-factory-lab branch or commit SHA'
         required: true
-        default: 'lab-multistyle-50-v1'
+        default: 'lab-multistyle-50-v2'
 
 permissions:
   contents: read
 
 jobs:
-  prep_script_voice_blind85:
+  prep_master_blind85:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - name: Ephemeral Checkout of Private Lab
         uses: actions/checkout@v4
@@ -36,43 +36,50 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install Python & FFmpeg Prep Tools
+      - name: Install Prep & Audio Tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
           if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
           pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
 
-      - name: Generate Hinglish Script + Sadachbia Voice + 3-AI Blind-85 Style Council
+      - name: Variable-Depth Hinglish Script + Sadachbia Voice + Iceberg + Blind-85 Plan
         env:
           PYTHONUNBUFFERED: '1'
+          V13_MULTISTYLE_50: '1'
+          V13_MAX_CASES: ${{ inputs.max_cases }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
           GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          python3 -m engine_v72.v13_multistyle_50_test             --mode prep             --topic "${{ inputs.case_topic }}"             --target-cases "${{ inputs.target_cases }}"             --bundle-dir ms_bundle
-          tar -cf /tmp/ms_bundle.tar ms_bundle
-          # Scrub private repository source before artifact step
+          python3 matrix_v85.py --mode prep             --topic "${{ inputs.case_topic }}"             --fmt 1             --dur 1             --bundle-dir matrix_bundle
+          tar -cf /tmp/matrix_bundle.tar matrix_bundle
           find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-          mv /tmp/ms_bundle.tar ./ms_bundle.tar
+          mv /tmp/matrix_bundle.tar ./matrix_bundle.tar
 
-      - name: Upload Ephemeral Prep Bundle
+      - name: Upload Prep Bundle
         uses: actions/upload-artifact@v4
         with:
-          name: ms-prep-bundle
-          path: ms_bundle.tar
+          name: ms50-v2-prep-bundle
+          path: matrix_bundle.tar
           retention-days: 1
 
-  render_swiftshader_shards:
-    needs: prep_script_voice_blind85
+      - name: Scrub Workspace
+        if: always()
+        run: |
+          rm -f /tmp/matrix_bundle.tar
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true
+
+  render_shard_8x:
+    needs: prep_master_blind85
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - name: Ephemeral Checkout of Private Lab
         uses: actions/checkout@v4
@@ -84,16 +91,17 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Install SwiftShader Browser, Three.js Engine & Python Deps
+      - name: Install SwiftShader Browser, Three.js 50-Style Engine & Harvester Deps
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-inter fonts-jetbrains-mono fonts-dejavu-core || true
+          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
           npm --prefix style_engine_50 ci
           if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
             npx --prefix style_engine_50 playwright install --with-deps chromium
@@ -103,29 +111,51 @@ jobs:
       - name: Download Prep Bundle
         uses: actions/download-artifact@v4
         with:
-          name: ms-prep-bundle
+          name: ms50-v2-prep-bundle
           path: .
 
-      - name: Render Voiced-Timed Three.js/Canvas Shard ${{ matrix.shard }}/4
+      - name: Harvest Real Archival Photos + Render Hardcoded Styles Shard ${{ matrix.shard }}/8
+        env:
+          PYTHONUNBUFFERED: '1'
+          V13_MULTISTYLE_50: '1'
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
+          GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
         run: |
-          tar -xf ms_bundle.tar && rm -f ms_bundle.tar
-          python3 -m engine_v72.v13_multistyle_50_test             --mode shard             --bundle-dir ms_bundle             --shard-dir ms_shard_out_${{ matrix.shard }}             --shard-idx ${{ matrix.shard }}             --shard-count 4
-          mv ms_shard_out_${{ matrix.shard }} /tmp/ms_shard_out_${{ matrix.shard }}
+          tar -xf matrix_bundle.tar && rm -f matrix_bundle.tar
+          python3 matrix_v85.py --mode shard             --bundle-dir matrix_bundle             --shard-dir shard_out_${{ matrix.shard }}             --shard-idx ${{ matrix.shard }}             --shard-count 8
+          mv shard_out_${{ matrix.shard }} /tmp/shard_out_${{ matrix.shard }}
           find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-          mv /tmp/ms_shard_out_${{ matrix.shard }} ./ms_shard_out_${{ matrix.shard }}
+          mv /tmp/shard_out_${{ matrix.shard }} ./shard_out_${{ matrix.shard }}
 
-      - name: Upload Rendered Shard
+      - name: Upload Rendered Shard ${{ matrix.shard }}
         uses: actions/upload-artifact@v4
         with:
-          name: ms-shard-${{ matrix.shard }}
-          path: ms_shard_out_${{ matrix.shard }}/*
+          name: ms50-v2-shard-${{ matrix.shard }}
+          path: shard_out_${{ matrix.shard }}/*
           retention-days: 1
 
-  merge_voiced_master:
-    needs: [prep_script_voice_blind85, render_swiftshader_shards]
+      - name: Scrub Workspace
+        if: always()
+        run: |
+          rm -rf /tmp/shard_out_${{ matrix.shard }}
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true
+
+  merge_full_detective_master:
+    needs: [prep_master_blind85, render_shard_8x]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
+      - name: Enable 10GB Swap & Free Runner Disk Headroom
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
+          if [ ! -f /extra_swap_10g ]; then
+            sudo fallocate -l 10G /extra_swap_10g || true
+            sudo chmod 600 /extra_swap_10g || true
+            sudo mkswap /extra_swap_10g || true
+            sudo swapon /extra_swap_10g || true
+          fi
+
       - name: Ephemeral Checkout of Private Lab
         uses: actions/checkout@v4
         with:
@@ -138,39 +168,66 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Download Prep & All 4 Shards
+      - name: Download Prep & All 8 Shards
         uses: actions/download-artifact@v4
         with:
-          path: dl_artifacts
+          path: dl_all
 
-      - name: Mix Vault BGM + -13.8 LUFS Master + Scrub Private Tree
+      - name: Merge 8 Shards + 38-BGM Vault (-13.8 LUFS) + Short + Thumbnail + SEO + Scrub
+        env:
+          PYTHONUNBUFFERED: '1'
+          V13_MULTISTYLE_50: '1'
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
           pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
-          tar -xf dl_artifacts/ms-prep-bundle/ms_bundle.tar
-          mkdir -p ms_all_shards
-          cp -r dl_artifacts/ms-shard-* ms_all_shards/
 
-          python3 -m engine_v72.v13_multistyle_50_test             --mode merge             --bundle-dir ms_bundle             --shards-root ms_all_shards             --shard-count 4             --out-dir /tmp/final_multistyle_deliver
+          tar -xf dl_all/ms50-v2-prep-bundle/matrix_bundle.tar
+          mkdir -p all_shards
+          cp -r dl_all/ms50-v2-shard-* all_shards/
 
-          # Deliver privately to content-factory-lab Releases using LAB_REPO_PAT & clean workspace
+          python3 matrix_v85.py --mode merge             --bundle-dir matrix_bundle             --shards-root all_shards             --shard-count 8             --out-dir /tmp/final_v13_ms50
+
+          python3 - << 'PY'
+          import json
+          from pathlib import Path
+          st = json.loads(Path("matrix_bundle/prep_state.json").read_text(encoding="utf-8"))
+          slug = st["script_data"].get("slug", "master")
+          Path(f"/tmp/final_v13_ms50/Detective_V72_{slug}_BLIND85_STYLES.json").write_text(
+              json.dumps({
+                  "topic": st["script_data"].get("topic"),
+                  "video_title": st["script_data"].get("video_title"),
+                  "shard_ranges": st.get("ms50_shard_ranges"),
+                  "blind85_styles": st.get("ms50_scorecard"),
+              }, indent=2, ensure_ascii=False),
+              encoding="utf-8"
+          )
+          PY
+
           find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-          mv /tmp/final_multistyle_deliver ./final_deliver
+          mv /tmp/final_v13_ms50 ./final_deliver
           ls -lh final_deliver/
 
-      - name: Upload Private Release to content-factory-lab
+      - name: Deliver Full Package to Private content-factory-lab Releases
         env:
           GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
         run: |
           cd final_deliver
-          zip -0 "V13_MultiStyle50_${{ github.run_id }}.zip" *.mp4 *.json
-          gh release create "lab-ms50-${{ github.run_id }}" "V13_MultiStyle50_${{ github.run_id }}.zip"             -R habiburmunshi314-eng/content-factory-lab             --prerelease             --title "V13 Multi-Style 50 Blind-85 Master #${{ github.run_id }}"             --notes "Voiced Sadachbia + 50-Style Blind-85 Council 3.5-Min Test"
+          ZIP_NAME="Detective_V13_MS50_Archival_${{ github.run_id }}_${{ github.run_attempt }}.zip"
+          TAG_NAME="lab-ms50-v2-${{ github.run_id }}-${{ github.run_attempt }}"
+          zip -0 "$ZIP_NAME" *
+          gh release create "$TAG_NAME" "$ZIP_NAME"             -R habiburmunshi314-eng/content-factory-lab             --prerelease             --title "V13 50-Style Hardcoded + Real Archival Master #${{ github.run_id }}"             --notes "Full Iceberg + Detective Room + Mascot + Sadachbia + Real Archival Photos in 50 Hardcoded Styles"
+          rm -f "$ZIP_NAME"
 
-      - name: Upload Sanitized Final MP4 & Blind-85 Scorecard Artifact
+      - name: Upload Final 16x9 MP4, 9x16 Short, Thumbnail, SEO & Blind-85 Scorecard
         uses: actions/upload-artifact@v4
         with:
-          name: V13-MultiStyle50-Voiced-Master-${{ github.run_id }}
-          path: |
-            final_deliver/*.mp4
-            final_deliver/blind85_multistyle_report.json
+          name: Detective-V13-50Styles-Archival-Master-${{ github.run_id }}
+          path: final_deliver/*
           retention-days: 7
+
+      - name: Scrub Workspace
+        if: always()
+        run: |
+          rm -rf /tmp/final_v13_ms50
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true
