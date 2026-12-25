@@ -1,9 +1,9 @@
-name: MS50 Rev13 word-timed 7-case private documentary test
-run-name: "Rev13 7-case word-timed private test #${{ github.run_number }}"
+name: MS50 Rev13.1 bookend repair 7-case private test
+run-name: "Rev13.1 7-case private test #${{ github.run_number }}"
 
 on:
   push:
-    branches: ["lab-ms50-rev13-secure-20261225"]
+    branches: ["lab-ms50-rev13-retry1-20261225"]
     paths: [".github/requests/ms50-rev13-full-test.json"]
 
 permissions:
@@ -14,7 +14,7 @@ concurrency:
 
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: '0790d05d12a2be497894180528d02f85a640ab78'
+  LAB_REF: '02adc66f63f87ca27520ae1852722b82414dd321'
   V13_MULTISTYLE_50: '1'
   MS50_STRICT_3D: '1'
   MS50_TIMED_SHOTS: '1'
@@ -33,7 +33,7 @@ env:
 
 jobs:
   prep_master_blind85:
-    if: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Start isolated Rev13 seven-case timed visual test' }}
+    if: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Start Rev13 bookend repair seven-case test' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
