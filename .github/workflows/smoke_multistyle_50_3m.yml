@@ -1,52 +1,84 @@
-name: V13 Full 50-Style Hardcoded + Real Archival Photos (8-Shard Parallel)
+name: MS50 Secure Isolated 3D Lab Test
+run-name: MS50 private output test #${{ github.run_number }}
 
 on:
   workflow_dispatch:
     inputs:
       case_topic:
-        description: 'Mystery / Iceberg Topic'
+        description: 'Public topic or explicit case list; do not include secrets'
         required: true
-        default: 'Forbidden Space Signals, Vanished Flights & Scientific Anomalies Iceberg'
+        default: 'Scientific and aviation mysteries: Amelia Earhart, BLC1, Oumuamua'
       max_cases:
-        description: 'Uncut real cases to keep (7 = ~7.5-9.5m variable depth, 0 = all 16-25 cases)'
+        description: 'Number of complete cases (3 for quality pilot; 0 for full)'
         required: true
-        default: '7'
+        default: '3'
       lab_ref:
-        description: 'Private content-factory-lab branch or commit SHA'
+        description: 'Pinned 40-hex private Lab commit (not a branch)'
         required: true
-        default: 'lab-multistyle-50-v2'
+      # The workflow runs on an isolated public runner branch; private source
+      # and raw results never become GitHub Actions artifacts.
 
 permissions:
   contents: read
+concurrency:
+  group: ms50-secure-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: ${{ inputs.lab_ref }}
+  V13_MULTISTYLE_50: '1'
+  MS50_STRICT_3D: '1'
+  PYTHONUNBUFFERED: '1'
 
 jobs:
   prep_master_blind85:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
-      - name: Ephemeral Checkout of Private Lab
+      - name: Checkout public transport only
+        uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - name: Validate pinned dispatch
+        env:
+          CASE_TOPIC: ${{ inputs.case_topic }}
+          MAX_CASES: ${{ inputs.max_cases }}
+        run: |
+          set -euo pipefail
+          [[ "$LAB_REF" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$MAX_CASES" =~ ^([0-9]|1[0-9]|2[0-5])$ ]]
+          [[ -n "$CASE_TOPIC" && ${#CASE_TOPIC} -le 2048 ]]
+      - name: Create verified private staging release
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh create
+      - name: Ephemeral checkout of pinned private Lab
         uses: actions/checkout@v4
         with:
           repository: habiburmunshi314-eng/content-factory-lab
           ref: ${{ inputs.lab_ref }}
           token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
           persist-credentials: false
-
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Install Prep & Audio Tools
+      - name: Install private Lab dependencies
+        working-directory: private_lab
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
-          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
-          pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
-
-      - name: Variable-Depth Hinglish Script + Sadachbia Voice + Iceberg + Blind-85 Plan
+          set -euo pipefail
+          (
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+            if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
+            pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+          ) > "$RUNNER_TEMP/ms50-install.log" 2>&1
+      - name: Prepare script, existing voice, chart and visual plan privately
+        working-directory: private_lab
         env:
-          PYTHONUNBUFFERED: '1'
-          V13_MULTISTYLE_50: '1'
+          CASE_TOPIC: ${{ inputs.case_topic }}
           V13_MAX_CASES: ${{ inputs.max_cases }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
@@ -54,23 +86,33 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          python3 matrix_v85.py --mode prep             --topic "${{ inputs.case_topic }}"             --fmt 1             --dur 1             --bundle-dir matrix_bundle
-          tar -cf /tmp/matrix_bundle.tar matrix_bundle
-          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-          mv /tmp/matrix_bundle.tar ./matrix_bundle.tar
-
-      - name: Upload Prep Bundle
-        uses: actions/upload-artifact@v4
-        with:
-          name: ms50-v2-prep-bundle
-          path: matrix_bundle.tar
-          retention-days: 1
-
-      - name: Scrub Workspace
+          set -euo pipefail
+          rc=0
+          python3 matrix_v85.py --mode prep --topic "$CASE_TOPIC" --fmt 1 --dur 1 --bundle-dir matrix_bundle > "$RUNNER_TEMP/ms50-prep.raw.log" 2>&1 || rc=$?
+          python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-prep.raw.log" "$RUNNER_TEMP/ms50-prep.log"
+          if (( rc != 0 )); then echo "Private preparation failed; inspect private diagnostics."; exit "$rc"; fi
+          tar -cf "$RUNNER_TEMP/ms50-prep.tar" matrix_bundle
+          echo "Private preparation passed."
+      - name: Transfer preparation only to private Lab release
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh put prep "$RUNNER_TEMP/ms50-prep.tar"
+      - name: Save redacted private preparation diagnostics
         if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
         run: |
-          rm -f /tmp/matrix_bundle.tar
-          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true
+          set -euo pipefail
+          for f in install prep; do
+            if [ -f "$RUNNER_TEMP/ms50-$f.log" ]; then
+              if [ "$f" = install ]; then
+                python3 runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-$f.log" "$RUNNER_TEMP/ms50-$f.redacted.log"
+                bash runner_tools/scripts/ms50-private-exchange.sh put "prep-$f-log" "$RUNNER_TEMP/ms50-$f.redacted.log"
+              else
+                bash runner_tools/scripts/ms50-private-exchange.sh put "prep-$f-log" "$RUNNER_TEMP/ms50-$f.log"
+              fi
+            fi
+          done
 
   render_shard_8x:
     needs: prep_master_blind85
@@ -81,153 +123,157 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
-      - name: Ephemeral Checkout of Private Lab
+      - name: Checkout public transport only
+        uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - name: Ephemeral checkout of pinned private Lab
         uses: actions/checkout@v4
         with:
           repository: habiburmunshi314-eng/content-factory-lab
           ref: ${{ inputs.lab_ref }}
           token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
           persist-credentials: false
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Install SwiftShader Browser, Three.js 50-Style Engine & Harvester Deps
+      - name: Install render dependencies
+        working-directory: private_lab
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-inter fonts-jetbrains-mono fonts-dejavu-core || true
-          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
-          npm --prefix style_engine_50 ci
-          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
-            npx --prefix style_engine_50 playwright install --with-deps chromium
-          fi
-          pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
-
-      - name: Download Prep Bundle
-        uses: actions/download-artifact@v4
-        with:
-          name: ms50-v2-prep-bundle
-          path: .
-
-      - name: Harvest Real Archival Photos + Render Hardcoded Styles Shard ${{ matrix.shard }}/8
+          set -euo pipefail
+          (
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg fonts-inter fonts-jetbrains-mono fonts-dejavu-core || true
+            if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
+            npm --prefix style_engine_50 ci
+            if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+              npx --prefix style_engine_50 playwright install --with-deps chromium
+            fi
+            pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+          ) > "$RUNNER_TEMP/ms50-install.log" 2>&1
+      - name: Download verified private preparation
         env:
-          PYTHONUNBUFFERED: '1'
-          V13_MULTISTYLE_50: '1'
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh get prep "$RUNNER_TEMP/ms50-prep.tar"
+      - name: Render shard privately
+        working-directory: private_lab
+        env:
+          SHARD: ${{ matrix.shard }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
           GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
         run: |
-          tar -xf matrix_bundle.tar && rm -f matrix_bundle.tar
-          python3 matrix_v85.py --mode shard             --bundle-dir matrix_bundle             --shard-dir shard_out_${{ matrix.shard }}             --shard-idx ${{ matrix.shard }}             --shard-count 8
-          mv shard_out_${{ matrix.shard }} /tmp/shard_out_${{ matrix.shard }}
-          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-          mv /tmp/shard_out_${{ matrix.shard }} ./shard_out_${{ matrix.shard }}
-
-      - name: Upload Rendered Shard ${{ matrix.shard }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ms50-v2-shard-${{ matrix.shard }}
-          path: shard_out_${{ matrix.shard }}/*
-          retention-days: 1
-
-      - name: Scrub Workspace
+          set -euo pipefail
+          tar -xf "$RUNNER_TEMP/ms50-prep.tar"
+          rc=0
+          python3 matrix_v85.py --mode shard --bundle-dir matrix_bundle --shard-dir "shard_out_$SHARD" --shard-idx "$SHARD" --shard-count 8 > "$RUNNER_TEMP/ms50-shard.raw.log" 2>&1 || rc=$?
+          python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-shard.raw.log" "$RUNNER_TEMP/ms50-shard.log"
+          if (( rc != 0 )); then echo "Private shard failed; inspect private diagnostics."; exit "$rc"; fi
+          sha256sum "$RUNNER_TEMP/ms50-prep.tar" | cut -d ' ' -f1 > "shard_out_$SHARD/prep.sha256"
+          tar -cf "$RUNNER_TEMP/ms50-shard.tar" "shard_out_$SHARD"
+          echo "Private shard passed."
+      - name: Transfer verified shard only to private Lab release
+        env:
+          SHARD: ${{ matrix.shard }}
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh put "shard-$SHARD" "$RUNNER_TEMP/ms50-shard.tar"
+      - name: Save redacted private shard diagnostics
         if: always()
+        env:
+          SHARD: ${{ matrix.shard }}
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
         run: |
-          rm -rf /tmp/shard_out_${{ matrix.shard }}
-          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true
+          set -euo pipefail
+          for f in install shard; do
+            if [ -f "$RUNNER_TEMP/ms50-$f.log" ]; then
+              if [ "$f" = install ]; then
+                python3 runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-$f.log" "$RUNNER_TEMP/ms50-$f.redacted.log"
+                bash runner_tools/scripts/ms50-private-exchange.sh put "shard-$SHARD-$f-log" "$RUNNER_TEMP/ms50-$f.redacted.log"
+              else
+                bash runner_tools/scripts/ms50-private-exchange.sh put "shard-$SHARD-$f-log" "$RUNNER_TEMP/ms50-$f.log"
+              fi
+            fi
+          done
 
   merge_full_detective_master:
     needs: [prep_master_blind85, render_shard_8x]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - name: Enable 10GB Swap & Free Runner Disk Headroom
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
-          if [ ! -f /extra_swap_10g ]; then
-            sudo fallocate -l 10G /extra_swap_10g || true
-            sudo chmod 600 /extra_swap_10g || true
-            sudo mkswap /extra_swap_10g || true
-            sudo swapon /extra_swap_10g || true
-          fi
-
-      - name: Ephemeral Checkout of Private Lab
+      - name: Checkout public transport only
+        uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - name: Ephemeral checkout of pinned private Lab
         uses: actions/checkout@v4
         with:
           repository: habiburmunshi314-eng/content-factory-lab
           ref: ${{ inputs.lab_ref }}
           token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
           persist-credentials: false
-
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Download Prep & All 8 Shards
-        uses: actions/download-artifact@v4
-        with:
-          path: dl_all
-
-      - name: Merge 8 Shards + 38-BGM Vault (-13.8 LUFS) + Short + Thumbnail + SEO + Scrub
-        env:
-          PYTHONUNBUFFERED: '1'
-          V13_MULTISTYLE_50: '1'
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
-          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
-          pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
-
-          tar -xf dl_all/ms50-v2-prep-bundle/matrix_bundle.tar
-          mkdir -p all_shards
-          cp -r dl_all/ms50-v2-shard-* all_shards/
-
-          python3 matrix_v85.py --mode merge             --bundle-dir matrix_bundle             --shards-root all_shards             --shard-count 8             --out-dir /tmp/final_v13_ms50
-
-          python3 - << 'PY'
-          import json
-          from pathlib import Path
-          st = json.loads(Path("matrix_bundle/prep_state.json").read_text(encoding="utf-8"))
-          slug = st["script_data"].get("slug", "master")
-          Path(f"/tmp/final_v13_ms50/Detective_V72_{slug}_BLIND85_STYLES.json").write_text(
-              json.dumps({
-                  "topic": st["script_data"].get("topic"),
-                  "video_title": st["script_data"].get("video_title"),
-                  "shard_ranges": st.get("ms50_shard_ranges"),
-                  "blind85_styles": st.get("ms50_scorecard"),
-              }, indent=2, ensure_ascii=False),
-              encoding="utf-8"
-          )
-          PY
-
-          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-          mv /tmp/final_v13_ms50 ./final_deliver
-          ls -lh final_deliver/
-
-      - name: Deliver Full Package to Private content-factory-lab Releases
+      - name: Retrieve all private render inputs
         env:
           GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
         run: |
-          cd final_deliver
-          ZIP_NAME="Detective_V13_MS50_Archival_${{ github.run_id }}_${{ github.run_attempt }}.zip"
-          TAG_NAME="lab-ms50-v2-${{ github.run_id }}-${{ github.run_attempt }}"
-          zip -0 "$ZIP_NAME" *
-          gh release create "$TAG_NAME" "$ZIP_NAME"             -R habiburmunshi314-eng/content-factory-lab             --prerelease             --title "V13 50-Style Hardcoded + Real Archival Master #${{ github.run_id }}"             --notes "Full Iceberg + Detective Room + Mascot + Sadachbia + Real Archival Photos in 50 Hardcoded Styles"
-          rm -f "$ZIP_NAME"
-
-      - name: Upload Final 16x9 MP4, 9x16 Short, Thumbnail, SEO & Blind-85 Scorecard
-        uses: actions/upload-artifact@v4
-        with:
-          name: Detective-V13-50Styles-Archival-Master-${{ github.run_id }}
-          path: final_deliver/*
-          retention-days: 7
-
-      - name: Scrub Workspace
-        if: always()
+          set -euo pipefail
+          bash runner_tools/scripts/ms50-private-exchange.sh get prep "$RUNNER_TEMP/ms50-prep.tar"
+          for k in {0..7}; do
+            bash runner_tools/scripts/ms50-private-exchange.sh get "shard-$k" "$RUNNER_TEMP/ms50-shard-$k.tar"
+          done
+      - name: Final private render and structural QA
+        working-directory: private_lab
         run: |
-          rm -rf /tmp/final_v13_ms50
-          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true
+          set -euo pipefail
+          rc=0
+          bash -euo pipefail <<'MERGE_SCRIPT' > "$RUNNER_TEMP/ms50-merge.raw.log" 2>&1 || rc=$?
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+            if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
+            pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+            tar -xf "$RUNNER_TEMP/ms50-prep.tar"
+            expected="$(sha256sum "$RUNNER_TEMP/ms50-prep.tar" | cut -d ' ' -f1)"
+            mkdir -p all_shards
+            for k in {0..7}; do
+              tar -xf "$RUNNER_TEMP/ms50-shard-$k.tar" -C all_shards
+              [[ "$(cat "all_shards/shard_out_$k/prep.sha256")" == "$expected" ]]
+            done
+            python3 matrix_v85.py --mode merge --bundle-dir matrix_bundle --shards-root all_shards --shard-count 8 --out-dir "$RUNNER_TEMP/final_deliver"
+            # Rev6+ independent structural QA must have completed.
+            test -f "$RUNNER_TEMP/final_deliver/MS50_FINAL_MEDIA_QA.json"
+            python3 - "$RUNNER_TEMP/final_deliver" <<'PY'
+          import json,sys
+          from pathlib import Path
+          st=json.loads(Path("matrix_bundle/prep_state.json").read_text())
+          out=Path(sys.argv[1]); (out/"MS50_PRIVATE_STYLE_SCORECARD.json").write_text(json.dumps({
+              "shard_ranges":st.get("ms50_shard_ranges"),"blind85_styles":st.get("ms50_scorecard"),
+              "topic":st.get("script_data",{}).get("topic"),
+          },indent=2,ensure_ascii=False))
+          PY
+            cd "$RUNNER_TEMP/final_deliver"
+            zip -r -0 "$RUNNER_TEMP/MS50-private-final-${GITHUB_RUN_ID}.zip" .
+          MERGE_SCRIPT
+          python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-merge.raw.log" "$RUNNER_TEMP/ms50-merge.log"
+          if (( rc != 0 )); then echo "Private merge failed; inspect private diagnostics."; exit "$rc"; fi
+          echo "Private merge and structural checks passed."
+      - name: Publish final package to private Lab release only
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh publish "$RUNNER_TEMP/MS50-private-final-${GITHUB_RUN_ID}.zip"
+      - name: Save private merge diagnostics
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          if [ -f "$RUNNER_TEMP/ms50-merge.log" ]; then
+            bash runner_tools/scripts/ms50-private-exchange.sh put merge-log "$RUNNER_TEMP/ms50-merge.log"
+          fi
