@@ -1,0 +1,10 @@
+{
+  "lab_ref": "c4c3c67429242495ff0abb268476d95ca5d351e1",
+  "topic": "Scientific and aviation mysteries: Amelia Earhart, BLC1, Oumuamua, Black Hole Accretion Disks, Voyager 1 Saturn Flyby, Jupiter and Io, Heat Death",
+  "max_cases": 7,
+  "min_seconds": 420,
+  "max_seconds": 480,
+  "private_output": true,
+  "prior_run": 51842378722,
+  "reason": "Exact new room audio duration guard failure after evidence review; same evidence, bounded shorter natural Sadachbia takes, measured ASR; 140 regressions twice"
+}

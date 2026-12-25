@@ -56,3 +56,6 @@ print("KNOWN_FRAMES="+(",".join(frames[-8:]) if frames else "NONE"))
 for lv,hi,en in re.findall(r"Level ([0-9]{1,2}): short spoken budget: Hindi=([0-9]{1,3}) .*?English=([0-9]{1,3})",tail)[-6:]:
     print("HOOK_WORD_COUNTS="+lv+":"+hi+":"+en)
 
+
+for level,attempt,measured,max_duration in re.findall(r"\[LEVEL_ROOM_DURATION_RETRY\] level=([1-5]) attempt=([1-3]) measured=([0-9]{1,4}\.[0-9]{3}) max=([0-9]{1,3}\.[0-9]{3})",tail)[-8:]:
+    print("ROOM_DURATION_COUNTS="+level+":"+attempt+":"+measured+":"+max_duration)
