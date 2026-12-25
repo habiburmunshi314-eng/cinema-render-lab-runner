@@ -26,10 +26,19 @@ verify_release() {
   [[ "$actual" == "$LAB_REF" ]] || { echo "Private staging release has wrong target" >&2; exit 4; }
 }
 put_file() {
-  local name="$1" src="$2" tmp
+  local name="$1" src="$2" tmp cleanup
   validate_name "$name" && [[ -f "$src" && ! -L "$src" ]] || { echo "Invalid private exchange input" >&2; exit 4; }
+  if [[ ! -s "$src" ]]; then
+    if [[ "$name" == *-log ]]; then
+      echo "No diagnostic output; skipping empty log."
+      return 0
+    fi
+    echo "Empty private exchange payload rejected" >&2
+    exit 4
+  fi
   tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' EXIT
+  printf -v cleanup 'rm -rf -- %q' "$tmp"
+  trap "$cleanup" EXIT
   # Individual release assets are limited in size; use fixed chunk names and a manifest.
   split -b 500M -d -a 4 -- "$src" "$tmp/$name.part-"
   (cd "$tmp" && sha256sum -- "$name".part-* > "$name.sha256")
@@ -39,10 +48,11 @@ put_file() {
   rm -rf "$tmp"; trap - EXIT
 }
 get_file() {
-  local name="$1" dst="$2" tmp
+  local name="$1" dst="$2" tmp cleanup
   validate_name "$name" || exit 4
   tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' EXIT
+  printf -v cleanup 'rm -rf -- %q' "$tmp"
+  trap "$cleanup" EXIT
   gh release download "$TAG" -R "$LAB_REPO" --pattern "$name.sha256" --dir "$tmp" >/dev/null
   # Verify exact ordered names, safe relative paths and hashes before downloading.
   python3 - "$tmp/$name.sha256" "$name" <<'PY'
@@ -69,7 +79,7 @@ case "${1:-}" in
   create) create_release ;;
   put) [[ $# == 3 ]] || exit 2; create_release; put_file "$2" "$3" ;;
   get) [[ $# == 3 ]] || exit 2; verify_release; get_file "$2" "$3" ;;
-  publish) [[ $# == 2 && -f "$2" && ! -L "$2" ]] || exit 2; verify_release
+  publish) [[ $# == 2 && -f "$2" && -s "$2" && ! -L "$2" ]] || exit 2; verify_release
     if [[ "$(stat -c%s "$2")" -lt 1900000000 ]]; then
       gh release upload "$TAG" "$2" -R "$LAB_REPO" --clobber >/dev/null
     else

@@ -238,37 +238,49 @@ jobs:
         working-directory: private_lab
         run: |
           set -euo pipefail
-          rc=0
-          bash -euo pipefail <<'MERGE_SCRIPT' > "$RUNNER_TEMP/ms50-merge.raw.log" 2>&1 || rc=$?
+          set +e
+          bash -euo pipefail -c '
             sudo apt-get update -qq
             sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
             if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
-            pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+            python3 -m pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
             tar -xf "$RUNNER_TEMP/ms50-prep.tar"
-            expected="$(sha256sum "$RUNNER_TEMP/ms50-prep.tar" | cut -d ' ' -f1)"
+            expected="$(sha256sum "$RUNNER_TEMP/ms50-prep.tar" | cut -d " " -f1)"
             mkdir -p all_shards
             for k in {0..7}; do
               tar -xf "$RUNNER_TEMP/ms50-shard-$k.tar" -C all_shards
               [[ "$(cat "all_shards/shard_out_$k/prep.sha256")" == "$expected" ]]
             done
             python3 matrix_v85.py --mode merge --bundle-dir matrix_bundle --shards-root all_shards --shard-count 8 --out-dir "$RUNNER_TEMP/final_deliver"
-            # Rev6+ independent structural QA must have completed.
             test -f "$RUNNER_TEMP/final_deliver/MS50_FINAL_MEDIA_QA.json"
-            python3 - "$RUNNER_TEMP/final_deliver" <<'PY'
-          import json,sys
-          from pathlib import Path
-          st=json.loads(Path("matrix_bundle/prep_state.json").read_text())
-          out=Path(sys.argv[1]); (out/"MS50_PRIVATE_STYLE_SCORECARD.json").write_text(json.dumps({
-              "shard_ranges":st.get("ms50_shard_ranges"),"blind85_styles":st.get("ms50_scorecard"),
-              "topic":st.get("script_data",{}).get("topic"),
-          },indent=2,ensure_ascii=False))
-          PY
-            cd "$RUNNER_TEMP/final_deliver"
-            zip -r -0 "$RUNNER_TEMP/MS50-private-final-${GITHUB_RUN_ID}.zip" .
-          MERGE_SCRIPT
+          ' > "$RUNNER_TEMP/ms50-merge.raw.log" 2>&1
+          rc=$?
+          set -e
           python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-merge.raw.log" "$RUNNER_TEMP/ms50-merge.log"
           if (( rc != 0 )); then echo "Private merge failed; inspect private diagnostics."; exit "$rc"; fi
           echo "Private merge and structural checks passed."
+      - name: Write private scorecard and package verified output
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/final_deliver" "$RUNNER_TEMP/MS50-private-final-${GITHUB_RUN_ID}.zip" <<'PY'
+          import json,sys,zipfile
+          from pathlib import Path
+          out=Path(sys.argv[1]); dst=Path(sys.argv[2])
+          qa=json.loads((out/"MS50_FINAL_MEDIA_QA.json").read_text())
+          if qa.get("structural_media_pass") is not True: raise SystemExit("Structural media QA not passed")
+          st=json.loads(Path("matrix_bundle/prep_state.json").read_text())
+          (out/"MS50_PRIVATE_STYLE_SCORECARD.json").write_text(json.dumps({
+              "shard_ranges":st.get("ms50_shard_ranges"),"blind85_styles":st.get("ms50_scorecard"),
+              "topic":st.get("script_data",{}).get("topic"),
+          },indent=2,ensure_ascii=False))
+          if not any(out.glob("*_16x9.mp4")): raise SystemExit("Master video missing")
+          with zipfile.ZipFile(dst,"w",compression=zipfile.ZIP_STORED,allowZip64=True) as z:
+              for p in sorted(out.rglob("*")):
+                  if p.is_file() and not p.is_symlink(): z.write(p,p.relative_to(out))
+          with zipfile.ZipFile(dst) as z:
+              if z.testzip() is not None: raise SystemExit("Package CRC failed")
+          PY
       - name: Publish final package to private Lab release only
         env:
           GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
