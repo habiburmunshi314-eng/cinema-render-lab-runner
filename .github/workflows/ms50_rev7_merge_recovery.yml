@@ -18,7 +18,7 @@ env:
   PYTHONUNBUFFERED: '1'
 jobs:
   recover_merge:
-    if: ${{ github.event.head_commit.message == 'Rev7 recover saved merge only' }}
+    if: ${{ github.event.head_commit.message == 'Rev7 fix verified post-merge packaging' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -29,35 +29,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Diagnose old merge privately
-        id: diagnose
+      - name: Verify original post-merge failure
         env:
           GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
         run: |
           set -euo pipefail
           env GITHUB_RUN_ID="$SOURCE_RUN" bash runner_tools/scripts/ms50-private-exchange.sh get merge-log "$RUNNER_TEMP/old-merge.log"
-          python3 - "$RUNNER_TEMP/old-merge.log" "$GITHUB_OUTPUT" <<'PY'
-          import pathlib,re,sys
-          log=pathlib.Path(sys.argv[1]).read_text(errors="replace")
-          # Never print raw lines, only literal fixed allowlist category.
-          known=("zip","unzip","pip","pip3","python3","ffmpeg","ffprobe","tar","sha256sum","cut","cat","node","npm","npx","xvfb-run","sox")
-          matches=[]
-          for cmd in known:
-              if re.search(r"(?im)(?:^|[: /])"+re.escape(cmd)+r":\s*(?:command not found|not found)\s*$",log):
-                  matches.append(cmd)
-              elif re.search(r"(?im)No such file or directory:\s*['\"]"+re.escape(cmd)+r"['\"]",log):
-                  matches.append(cmd)
-          if not matches:
-              print("Original failure not classified as known missing dependency; no automatic retry.")
-              raise SystemExit(66)
-          # Some setup warnings may precede the terminating error: require a match near tail.
-          tail="\n".join(log.splitlines()[-25:])
-          exact=[cmd for cmd in matches if re.search(r"(?im)(?:^|[: /])"+re.escape(cmd)+r":\s*(?:command not found|not found)\s*$|No such file or directory:\s*['\"]"+re.escape(cmd)+r"['\"]",tail)]
-          if len(exact)!=1:
-              print("Original failing command ambiguous; no automatic retry.")
-              raise SystemExit(67)
-          print("Verified original missing dependency:",exact[0])
-          pathlib.Path(sys.argv[2]).open("a").write("missing="+exact[0]+"\n")
+          python3 - "$RUNNER_TEMP/old-merge.log" <<'PY'
+          import pathlib,sys
+          lines=pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          if not lines or lines[-1].strip()!="bash: line 13: athlib: command not found" or not any("V9.3 MASTER COMPLETE!" in x for x in lines[-5:]):
+              raise SystemExit("Original diagnostic does not match verified post-merge script failure")
+          print("Verified original master completed before packaging shell failure.")
           PY
           rm -f "$RUNNER_TEMP/old-merge.log"
       - name: Checkout exact private Lab source
@@ -68,35 +51,26 @@ jobs:
           token: ${{ secrets.LAB_REPO_PAT }}
           path: private_lab
           persist-credentials: false
-      - name: Node dependency only if diagnosed
-        if: ${{ contains(fromJSON('["node","npm","npx"]'), steps.diagnose.outputs.missing) }}
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - name: Repair and validate merge dependencies
-        env:
-          MISSING: ${{ steps.diagnose.outputs.missing }}
+      - name: Validate original merge dependencies
+        working-directory: private_lab
         run: |
           set -euo pipefail
-          rc=0
-          (
+          set +e
+          bash -euo pipefail -c '
             sudo apt-get update -qq
             sudo apt-get install -y -qq ffmpeg fonts-dejavu-core zip unzip
-            case "$MISSING" in
-              xvfb-run) sudo apt-get install -y -qq xvfb xauth ;;
-              sox) sudo apt-get install -y -qq sox ;;
-              tar|sha256sum|cut|cat) sudo apt-get install -y -qq tar coreutils ;;
-            esac
-            python3 -m ensurepip --upgrade
+            if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
             python3 -m pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
-            for cmd in ffmpeg ffprobe tar sha256sum cut cat python3 zip unzip "$MISSING"; do command -v "$cmd" >/dev/null; done
+            for cmd in ffmpeg ffprobe tar sha256sum cut cat python3 zip unzip; do command -v "$cmd" >/dev/null; done
             ffmpeg -version >/dev/null
             ffprobe -version >/dev/null
-            python3 -c 'import numpy,cv2,PIL,scipy,requests'
-          ) > "$RUNNER_TEMP/recovery-setup.raw.log" 2>&1 || rc=$?
-          python3 runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/recovery-setup.raw.log" "$RUNNER_TEMP/recovery-setup.log"
+            python3 -c "import numpy,cv2,PIL,scipy,requests"
+          ' > "$RUNNER_TEMP/recovery-setup.raw.log" 2>&1
+          rc=$?
+          set -e
+          python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/recovery-setup.raw.log" "$RUNNER_TEMP/recovery-setup.log"
           if (( rc != 0 )); then echo "Merge dependency setup failed; private diagnostic saved."; exit "$rc"; fi
-          echo "Verified dependency repair and imports."
+          echo "Verified original merge dependencies."
       - name: Retrieve saved prep and eight shards (no new generation)
         env:
           GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
@@ -110,10 +84,10 @@ jobs:
         working-directory: private_lab
         run: |
           set -euo pipefail
-          rc=0
-          (
+          set +e
+          bash -euo pipefail -c '
             tar -xf "$RUNNER_TEMP/ms50-prep.tar"
-            expected="$(sha256sum "$RUNNER_TEMP/ms50-prep.tar" | cut -d ' ' -f1)"
+            expected="$(sha256sum "$RUNNER_TEMP/ms50-prep.tar" | cut -d " " -f1)"
             mkdir -p all_shards
             for k in {0..7}; do
               tar -xf "$RUNNER_TEMP/ms50-shard-$k.tar" -C all_shards
@@ -121,7 +95,9 @@ jobs:
             done
             python3 matrix_v85.py --mode merge --bundle-dir matrix_bundle --shards-root all_shards --shard-count 8 --out-dir "$RUNNER_TEMP/final_deliver"
             test -f "$RUNNER_TEMP/final_deliver/MS50_FINAL_MEDIA_QA.json"
-          ) > "$RUNNER_TEMP/recovery-merge.raw.log" 2>&1 || rc=$?
+          ' > "$RUNNER_TEMP/recovery-merge.raw.log" 2>&1
+          rc=$?
+          set -e
           python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/recovery-merge.raw.log" "$RUNNER_TEMP/recovery-merge.log"
           if (( rc != 0 )); then echo "Recovered merge failed; private diagnostic saved."; exit "$rc"; fi
           echo "Saved-input merge and structural QA passed."
