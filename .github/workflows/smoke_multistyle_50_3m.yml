@@ -1,7 +1,10 @@
 name: MS50 Secure Isolated 3D Lab Test
-run-name: MS50 private output test #${{ github.run_number }}
+run-name: "MS50 private output test #${{ github.run_number }}"
 
 on:
+  push:
+    branches: ["lab-ms50-rev7-secure-20261225"]
+    paths: [".github/requests/ms50-rev7-pilot.json"]
   workflow_dispatch:
     inputs:
       case_topic:
@@ -26,13 +29,14 @@ concurrency:
 
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: ${{ inputs.lab_ref }}
+  LAB_REF: ${{ github.event_name == 'push' && '4c5b348851cec1c7ef8deafeef427b8efbc5d37c' || inputs.lab_ref }}
   V13_MULTISTYLE_50: '1'
   MS50_STRICT_3D: '1'
   PYTHONUNBUFFERED: '1'
 
 jobs:
   prep_master_blind85:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Start isolated Rev7 strict 3D pilot') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -43,8 +47,8 @@ jobs:
           persist-credentials: false
       - name: Validate pinned dispatch
         env:
-          CASE_TOPIC: ${{ inputs.case_topic }}
-          MAX_CASES: ${{ inputs.max_cases }}
+          CASE_TOPIC: "${{ github.event_name == 'push' && 'Space and aviation records: Amelia Earhart, BLC1, Oumuamua' || inputs.case_topic }}"
+          MAX_CASES: ${{ github.event_name == 'push' && '3' || inputs.max_cases }}
         run: |
           set -euo pipefail
           [[ "$LAB_REF" =~ ^[0-9a-f]{40}$ ]]
@@ -58,7 +62,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: habiburmunshi314-eng/content-factory-lab
-          ref: ${{ inputs.lab_ref }}
+          ref: ${{ env.LAB_REF }}
           token: ${{ secrets.LAB_REPO_PAT }}
           path: private_lab
           persist-credentials: false
@@ -78,8 +82,8 @@ jobs:
       - name: Prepare script, existing voice, chart and visual plan privately
         working-directory: private_lab
         env:
-          CASE_TOPIC: ${{ inputs.case_topic }}
-          V13_MAX_CASES: ${{ inputs.max_cases }}
+          CASE_TOPIC: "${{ github.event_name == 'push' && 'Space and aviation records: Amelia Earhart, BLC1, Oumuamua' || inputs.case_topic }}"
+          V13_MAX_CASES: ${{ github.event_name == 'push' && '3' || inputs.max_cases }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
           GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
@@ -88,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           rc=0
-          python3 matrix_v85.py --mode prep --topic "$CASE_TOPIC" --fmt 1 --dur 1 --bundle-dir matrix_bundle > "$RUNNER_TEMP/ms50-prep.raw.log" 2>&1 || rc=$?
+          python3 matrix_v85.py --mode prep --topic "$CASE_TOPIC" --fmt 1 --dur 5 --bundle-dir matrix_bundle > "$RUNNER_TEMP/ms50-prep.raw.log" 2>&1 || rc=$?
           python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-prep.raw.log" "$RUNNER_TEMP/ms50-prep.log"
           if (( rc != 0 )); then echo "Private preparation failed; inspect private diagnostics."; exit "$rc"; fi
           tar -cf "$RUNNER_TEMP/ms50-prep.tar" matrix_bundle
@@ -132,7 +136,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: habiburmunshi314-eng/content-factory-lab
-          ref: ${{ inputs.lab_ref }}
+          ref: ${{ env.LAB_REF }}
           token: ${{ secrets.LAB_REPO_PAT }}
           path: private_lab
           persist-credentials: false
@@ -214,7 +218,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: habiburmunshi314-eng/content-factory-lab
-          ref: ${{ inputs.lab_ref }}
+          ref: ${{ env.LAB_REF }}
           token: ${{ secrets.LAB_REPO_PAT }}
           path: private_lab
           persist-credentials: false

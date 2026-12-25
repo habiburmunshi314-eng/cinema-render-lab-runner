@@ -1,0 +1,8 @@
+{
+  "purpose": "one isolated public CPU compute test; raw data stays in private Lab release",
+  "lab_ref": "4c5b348851cec1c7ef8deafeef427b8efbc5d37c",
+  "max_cases": 3,
+  "topic": "Space and aviation records: Amelia Earhart, BLC1, Oumuamua",
+  "strict_3d": true,
+  "duration_mode": 5
+}
