@@ -1,10 +1,10 @@
 {
-  "lab_ref": "02adc66f63f87ca27520ae1852722b82414dd321",
+  "lab_ref": "e4649718f2b634dd3b788f2e6dfeea06f1ae5405",
   "topic": "Scientific and aviation mysteries: Amelia Earhart, BLC1, Oumuamua, Black Hole Accretion Disks, Voyager 1 Saturn Flyby, Jupiter and Io, Heat Death",
   "max_cases": 7,
   "min_seconds": 420,
   "max_seconds": 480,
   "private_output": true,
-  "prior_run": 51798958412,
-  "reason": "Verified bookend review rejected; bounded feedback correction tested; no quality bypass"
+  "prior_run": 51800273521,
+  "reason": "Checksum-verified level cardinality failure, explicit response schema and bounded per-level recovery; 67 regression tests passed"
 }

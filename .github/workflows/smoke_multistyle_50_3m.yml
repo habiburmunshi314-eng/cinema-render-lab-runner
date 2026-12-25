@@ -3,7 +3,7 @@ run-name: "Rev13.1 7-case private test #${{ github.run_number }}"
 
 on:
   push:
-    branches: ["lab-ms50-rev13-retry1-20261225"]
+    branches: ["lab-ms50-rev13-retry2-20261225"]
     paths: [".github/requests/ms50-rev13-full-test.json"]
 
 permissions:
@@ -14,7 +14,7 @@ concurrency:
 
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: '02adc66f63f87ca27520ae1852722b82414dd321'
+  LAB_REF: 'e4649718f2b634dd3b788f2e6dfeea06f1ae5405'
   V13_MULTISTYLE_50: '1'
   MS50_STRICT_3D: '1'
   MS50_TIMED_SHOTS: '1'
@@ -33,7 +33,7 @@ env:
 
 jobs:
   prep_master_blind85:
-    if: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Start Rev13 bookend repair seven-case test' }}
+    if: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Start Rev13 level cardinality repaired seven-case test' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
