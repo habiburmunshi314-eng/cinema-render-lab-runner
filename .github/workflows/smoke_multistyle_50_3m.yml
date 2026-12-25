@@ -1,10 +1,10 @@
-name: MS50 Rev13.1 bookend repair 7-case private test
-run-name: "Rev13.1 7-case private test #${{ github.run_number }}"
+name: MS50 Rev14 verified 7-case private test
+run-name: "Rev14 verified 7-case private test #${{ github.run_number }}"
 
 on:
   push:
-    branches: ["lab-ms50-rev13-retry2-20261225"]
-    paths: [".github/requests/ms50-rev13-full-test.json"]
+    branches: ["lab-ms50-rev14-verified-20261226"]
+    paths: [".github/requests/ms50-rev14-full-test.json"]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
 
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: 'e4649718f2b634dd3b788f2e6dfeea06f1ae5405'
+  LAB_REF: '518f6905d16b2119ebbe0b0517bc913a777a4fb6'
   V13_MULTISTYLE_50: '1'
   MS50_STRICT_3D: '1'
   MS50_TIMED_SHOTS: '1'
@@ -25,6 +25,7 @@ env:
   MS50_HOOK_3D: '1'
   MS50_CUE_DEPTH_FALLBACK: '1'
   MS50_VOICE_ONLY: '1'
+  MS50_FOREGROUND_CUTOUT: '0'
   MS50_TARGET_CASES: '7'
   MS50_TARGET_MIN_SECONDS: '420'
   MS50_TARGET_MAX_SECONDS: '480'
@@ -33,7 +34,7 @@ env:
 
 jobs:
   prep_master_blind85:
-    if: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Start Rev13 level cardinality repaired seven-case test' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-rev14-verified-20261226' && github.event_name == 'push' && github.event.head_commit.message == 'Start Rev14 verified private seven-case pilot' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -98,7 +99,7 @@ jobs:
             python3 matrix_v85.py --mode prep --topic "$CASE_TOPIC" --fmt 1 --dur 8 --bundle-dir matrix_bundle
           ) > "$RUNNER_TEMP/ms50-prep.raw.log" 2>&1 || rc=$?
           python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-prep.raw.log" "$RUNNER_TEMP/ms50-prep.log"
-          if (( rc != 0 )); then echo "Private preparation failed; inspect private diagnostics."; exit "$rc"; fi
+          if (( rc != 0 )); then python3 ../runner_tools/scripts/ms50-safe-stage-classifier.py "$RUNNER_TEMP/ms50-prep.log" || true; echo "Private preparation failed; inspect private diagnostics."; exit "$rc"; fi
           tar -cf "$RUNNER_TEMP/ms50-prep.tar" matrix_bundle
           echo "Private preparation passed."
       - name: Transfer preparation only to private Lab release
@@ -181,7 +182,7 @@ jobs:
           rc=0
           python3 matrix_v85.py --mode shard --bundle-dir matrix_bundle --shard-dir "shard_out_$SHARD" --shard-idx "$SHARD" --shard-count 8 > "$RUNNER_TEMP/ms50-shard.raw.log" 2>&1 || rc=$?
           python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-shard.raw.log" "$RUNNER_TEMP/ms50-shard.log"
-          if (( rc != 0 )); then echo "Private shard failed; inspect private diagnostics."; exit "$rc"; fi
+          if (( rc != 0 )); then python3 ../runner_tools/scripts/ms50-safe-stage-classifier.py "$RUNNER_TEMP/ms50-shard.log" || true; echo "Private shard failed; inspect private diagnostics."; exit "$rc"; fi
           sha256sum "$RUNNER_TEMP/ms50-prep.tar" | cut -d ' ' -f1 > "shard_out_$SHARD/prep.sha256"
           tar -cf "$RUNNER_TEMP/ms50-shard.tar" "shard_out_$SHARD"
           echo "Private shard passed."
@@ -261,7 +262,7 @@ jobs:
           rc=$?
           set -e
           python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-merge.raw.log" "$RUNNER_TEMP/ms50-merge.log"
-          if (( rc != 0 )); then echo "Private merge failed; inspect private diagnostics."; exit "$rc"; fi
+          if (( rc != 0 )); then python3 ../runner_tools/scripts/ms50-safe-stage-classifier.py "$RUNNER_TEMP/ms50-merge.log" || true; echo "Private merge failed; inspect private diagnostics."; exit "$rc"; fi
           echo "Private merge and structural checks passed."
       - name: Write private scorecard and package verified output
         working-directory: private_lab
@@ -297,3 +298,4 @@ jobs:
           if [ -s "$RUNNER_TEMP/ms50-merge.log" ]; then
             bash runner_tools/scripts/ms50-private-exchange.sh put merge-log "$RUNNER_TEMP/ms50-merge.log"
           fi
+
