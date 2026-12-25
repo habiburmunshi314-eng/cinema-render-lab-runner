@@ -10,6 +10,7 @@ checks={
     "MODEL_SETUP_MODULE_MISSING":r"ModuleNotFoundError",
     "SCRIPT_CASE_COUNT_CONTRACT":r"Episode target requires exact case count|case count .* exceeds cap|case cap .* below requested",
     "SCRIPT_CASE_IDENTITY_CONTRACT":r"generated case identities/order differ|explicit case plan missing|case source identity changed|chart does not exactly match",
+    "SHORT_HOOK_EVIDENCE_GROUNDING":r"Hook is not grounded in the actual next retained case|evidence ID unavailable for the actual next retained case|Level hook evidence ID changed",
     "SHORT_HOOK_WORD_BUDGET":r"Level hook outside short spoken budget|short spoken budget: Hindi=|Single-level word budget repair failed",
     "SHARD_OR_MERGE_MEDIA":r"MS50_FINAL_MEDIA_QA|nonblank|frame count mismatch|audio drift|visual motion|silent waveform|frozen clip",
     "ASSET_PACK_INTEGRITY":r"PackError:|Manifest digest mismatch|Source changed|Asset digest mismatch|Unapproved.*source",
@@ -54,3 +55,4 @@ print("CLASSIFICATION="+(",".join(matches) if matches else "UNKNOWN"))
 print("KNOWN_FRAMES="+(",".join(frames[-8:]) if frames else "NONE"))
 for lv,hi,en in re.findall(r"Level ([0-9]{1,2}): short spoken budget: Hindi=([0-9]{1,3}) .*?English=([0-9]{1,3})",tail)[-6:]:
     print("HOOK_WORD_COUNTS="+lv+":"+hi+":"+en)
+
