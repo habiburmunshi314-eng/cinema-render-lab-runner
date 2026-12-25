@@ -1,25 +1,10 @@
-name: MS50 Secure Isolated 3D Lab Test
-run-name: "MS50 private output test #${{ github.run_number }}"
+name: MS50 Rev13 word-timed 7-case private documentary test
+run-name: "Rev13 7-case word-timed private test #${{ github.run_number }}"
 
 on:
   push:
-    branches: ["lab-ms50-rev7-secure-20261225"]
-    paths: [".github/requests/ms50-rev7-pilot.json"]
-  workflow_dispatch:
-    inputs:
-      case_topic:
-        description: 'Public topic or explicit case list; do not include secrets'
-        required: true
-        default: 'Scientific and aviation mysteries: Amelia Earhart, BLC1, Oumuamua'
-      max_cases:
-        description: 'Number of complete cases (3 for quality pilot; 0 for full)'
-        required: true
-        default: '3'
-      lab_ref:
-        description: 'Pinned 40-hex private Lab commit (not a branch)'
-        required: true
-      # The workflow runs on an isolated public runner branch; private source
-      # and raw results never become GitHub Actions artifacts.
+    branches: ["lab-ms50-rev13-secure-20261225"]
+    paths: [".github/requests/ms50-rev13-full-test.json"]
 
 permissions:
   contents: read
@@ -29,16 +14,28 @@ concurrency:
 
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: ${{ github.event_name == 'push' && '4c5b348851cec1c7ef8deafeef427b8efbc5d37c' || inputs.lab_ref }}
+  LAB_REF: '0790d05d12a2be497894180528d02f85a640ab78'
   V13_MULTISTYLE_50: '1'
   MS50_STRICT_3D: '1'
+  MS50_TIMED_SHOTS: '1'
+  MS50_TOPIC_BOOKENDS: '1'
+  MS50_COMPACT_LEVELS: '1'
+  MS50_SHORT_LEVEL_HOOKS: '1'
+  MS50_SHORT_ICEBERG_BRIDGE: '1'
+  MS50_HOOK_3D: '1'
+  MS50_CUE_DEPTH_FALLBACK: '1'
+  MS50_VOICE_ONLY: '1'
+  MS50_TARGET_CASES: '7'
+  MS50_TARGET_MIN_SECONDS: '420'
+  MS50_TARGET_MAX_SECONDS: '480'
+  MS50_ASR_LANGUAGE: 'hi'
   PYTHONUNBUFFERED: '1'
 
 jobs:
   prep_master_blind85:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Start isolated Rev7 strict 3D pilot') }}
+    if: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Start isolated Rev13 seven-case timed visual test' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 90
     steps:
       - name: Checkout public transport only
         uses: actions/checkout@v4
@@ -47,8 +44,8 @@ jobs:
           persist-credentials: false
       - name: Validate pinned dispatch
         env:
-          CASE_TOPIC: "${{ github.event_name == 'push' && 'Space and aviation records: Amelia Earhart, BLC1, Oumuamua' || inputs.case_topic }}"
-          MAX_CASES: ${{ github.event_name == 'push' && '3' || inputs.max_cases }}
+          CASE_TOPIC: 'Scientific and aviation mysteries: Amelia Earhart, BLC1, Oumuamua, Black Hole Accretion Disks, Voyager 1 Saturn Flyby, Jupiter and Io, Heat Death'
+          MAX_CASES: '7'
         run: |
           set -euo pipefail
           [[ "$LAB_REF" =~ ^[0-9a-f]{40}$ ]]
@@ -78,12 +75,13 @@ jobs:
             sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
             if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
             pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+            pip install -q -r scripts/ms50_asr_requirements.txt
           ) > "$RUNNER_TEMP/ms50-install.log" 2>&1
       - name: Prepare script, existing voice, chart and visual plan privately
         working-directory: private_lab
         env:
-          CASE_TOPIC: "${{ github.event_name == 'push' && 'Space and aviation records: Amelia Earhart, BLC1, Oumuamua' || inputs.case_topic }}"
-          V13_MAX_CASES: ${{ github.event_name == 'push' && '3' || inputs.max_cases }}
+          CASE_TOPIC: 'Scientific and aviation mysteries: Amelia Earhart, BLC1, Oumuamua, Black Hole Accretion Disks, Voyager 1 Saturn Flyby, Jupiter and Io, Heat Death'
+          V13_MAX_CASES: '7'
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
           GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
@@ -92,7 +90,13 @@ jobs:
         run: |
           set -euo pipefail
           rc=0
-          python3 matrix_v85.py --mode prep --topic "$CASE_TOPIC" --fmt 1 --dur 5 --bundle-dir matrix_bundle > "$RUNNER_TEMP/ms50-prep.raw.log" 2>&1 || rc=$?
+          export MS50_ASR_MODEL_DIR="$RUNNER_TEMP/ms50-asr"
+          export MS50_DEPTH_MODEL_PATH="$RUNNER_TEMP/ms50-depth/model.onnx"
+          (
+            python3 -m scripts.ms50_prepare_local_asr "$MS50_ASR_MODEL_DIR" &&
+            python3 -m scripts.ms50_prepare_depth "$MS50_DEPTH_MODEL_PATH" &&
+            python3 matrix_v85.py --mode prep --topic "$CASE_TOPIC" --fmt 1 --dur 8 --bundle-dir matrix_bundle
+          ) > "$RUNNER_TEMP/ms50-prep.raw.log" 2>&1 || rc=$?
           python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-prep.raw.log" "$RUNNER_TEMP/ms50-prep.log"
           if (( rc != 0 )); then echo "Private preparation failed; inspect private diagnostics."; exit "$rc"; fi
           tar -cf "$RUNNER_TEMP/ms50-prep.tar" matrix_bundle
@@ -290,6 +294,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
         run: |
-          if [ -f "$RUNNER_TEMP/ms50-merge.log" ]; then
+          if [ -s "$RUNNER_TEMP/ms50-merge.log" ]; then
             bash runner_tools/scripts/ms50-private-exchange.sh put merge-log "$RUNNER_TEMP/ms50-merge.log"
           fi
