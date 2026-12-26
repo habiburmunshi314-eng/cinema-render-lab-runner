@@ -1,0 +1,111 @@
+name: UD30 Casa Ocaso five native silent frames
+on:
+  push:
+    branches: ["lab-ud30-casa-ocaso-fiveframe-proof"]
+    paths: [".github/workflows/ud30-casa-ocaso-fiveframe.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: '3c74799628fa398ef2190a0f3d0bcc8b34e29be2'
+  SOURCE_REPO: Leonxlnx/casa-ocaso
+  SOURCE_COMMIT: fcc33792352df199d5a7d01d4282e06c21cf133b
+  LICENSE_BLOB: f3f25a60d2f6b69fd7a5cd3d264b41077ea62138
+  ID: casa-ocaso
+jobs:
+  visual:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-casa-ocaso-fiveframe-proof' && github.event.head_commit.message == 'Test five silent Casa Ocaso native visual frames' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch pinned licensed visual code and exact selected CC0 textures
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/casa"
+          git init -q "$root"
+          cd "$root"
+          git remote add origin "https://github.com/$SOURCE_REPO.git"
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git sparse-checkout set --no-cone '/LICENSE' '/README.md' '/index.html' '/src/**' '!/src/audio/**' '/public/models/**' '/public/textures/**' '/public/views/golden-hour/**' '/tools/prepare_textures.py' '/tools/assets/**'
+          git fetch --depth 1 --filter=blob:none origin "$SOURCE_COMMIT" >"$RUNNER_TEMP/casa-fetch.log" 2>&1
+          git checkout --detach FETCH_HEAD >>"$RUNNER_TEMP/casa-fetch.log" 2>&1
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test "$(git hash-object LICENSE)" = "$LICENSE_BLOB"
+          grep -q 'Third-party panoramas and textures in `public/` are CC0' README.md
+          python3 - <<'PY'
+          import json,re
+          from pathlib import Path
+          meta=json.loads(Path("public/views/golden-hour/meta.json").read_text())
+          assert meta["source"]=="qwantani_sunset" and meta["license"]=="CC0 (Poly Haven)"
+          p=Path("src/core/renderer.js");s=p.read_text()
+          assert s.count("const renderer = new THREE.WebGPURenderer( {")==1
+          s=s.replace("const renderer = new THREE.WebGPURenderer( {","const renderer = new THREE.WebGPURenderer( { forceWebGL: true,")
+          p.write_text(s)
+          p=Path("src/main.js");s=p.read_text();assert s.count("const dyn = { scale: 0.8, moving: 0.8")==1;s=s.replace("const dyn = { scale: 0.8, moving: 0.8","const dyn = { scale: 1.0, moving: 1.0");p.write_text(s)
+          p=Path("src/audio/ambience.js");p.parent.mkdir(exist_ok=True);p.write_text("export class Ambience { update(){} toggle(){} }")
+          p=Path("index.html");s=p.read_text();s=re.sub(r"^.*<link[^>]+https://fonts\\.[^>]+>.*$", "",s,flags=re.M);p.write_text(s)
+          assert not any(x.suffix.lower() in (".mp4",".webm",".mp3",".wav",".ogg",".m4a") for x in Path(".").rglob("*") if ".git" not in x.parts)
+          PY
+          echo CASA_PINNED_LICENSE_AND_SOURCE=PASS
+      - name: Install exact visual renderer only
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/casa-tools" "$RUNNER_TEMP/casa-output"
+          cd "$RUNNER_TEMP/casa-tools"
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund three@0.187.0 vite@8.3.5 playwright-core@1.51.1 >"$RUNNER_TEMP/casa-install.log" 2>&1
+          python3 -m pip install -q Pillow numpy
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-casa-proof.mjs" .
+          ln -s "$RUNNER_TEMP/casa-tools/node_modules" "$RUNNER_TEMP/casa/node_modules"
+      - name: Capture 5 actual native 1080p frames
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/casa"
+          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8080 --strictPort >"$RUNNER_TEMP/casa-serve.log" 2>&1 &
+          srv=$!
+          trap 'kill "$srv" 2>/dev/null || true' EXIT
+          for i in {1..30}; do if curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null; then break; fi; sleep 1; done
+          curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null
+          export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+          cd "$RUNNER_TEMP/casa-tools"
+          timeout 420 node ./ud30-casa-proof.mjs "$RUNNER_TEMP/casa-output" >"$RUNNER_TEMP/casa-capture.log" 2>&1 || true
+          python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-casa-verify.py" "$RUNNER_TEMP/casa-output" >>"$RUNNER_TEMP/casa-capture.log" 2>&1
+          grep -E '^QUICK_PROOF_(PASS|HOLD)=casa-ocaso:[0-9]+$' "$RUNNER_TEMP/casa-capture.log"
+      - name: Store private source proof and redacted diagnostics only
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          repo="$LAB_REPO"
+          branch=lab-ud30-casa-ocaso-fiveframe-proof
+          test "$(gh api "repos/$repo" --jq '.private')" = true
+          test "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF"
+          for file in "$RUNNER_TEMP/casa-output/proof.json" "$RUNNER_TEMP/casa-output/proof.jpg" "$RUNNER_TEMP/casa-capture.log" "$RUNNER_TEMP/casa-fetch.log" "$RUNNER_TEMP/casa-install.log" "$RUNNER_TEMP/casa-serve.log"; do
+            [ -s "$file" ] || continue
+            name="$(basename "$file")"
+            if [[ "$file" == *.log ]]; then
+              python3 runner_tools/scripts/ms50-redact-log.py "$file" "$RUNNER_TEMP/redacted.log"
+              file="$RUNNER_TEMP/redacted.log"
+            fi
+            python3 - "$file" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import sys,json,base64
+          from pathlib import Path
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Preserve private Casa Ocaso visual proof","branch":sys.argv[3],"content":base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}))
+          PY
+            gh api -X PUT "repos/$repo/contents/diagnostics/casa-ocaso-$name" --input "$RUNNER_TEMP/payload.json" >/dev/null
+            echo CASA_PRIVATE_PROOF_SAVED="$name"
+          done
