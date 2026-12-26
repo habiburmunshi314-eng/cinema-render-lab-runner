@@ -1,0 +1,177 @@
+name: MS50 exact corrected route recheck
+run-name: "Exact corrected route recheck #${{ github.run_number }}"
+
+on:
+  push:
+    branches: ["lab-ms50-original-exploration-route-audit"]
+    paths: [".github/workflows/ms50-original-exploration-route-audit.yml"]
+
+permissions:
+  contents: read
+concurrency:
+  group: ms50-secure-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: '93e51a803110e474e3811884897eedff6ef2dc35'
+  MS50_CORRECTED_VOICE_REF: 'd8225e1ce00d27b2eac67d1e6b726b973f461545'
+  V13_MULTISTYLE_50: '1'
+  MS50_STRICT_3D: '1'
+  MS50_TIMED_SHOTS: '1'
+  MS50_TOPIC_BOOKENDS: '1'
+  MS50_COMPACT_LEVELS: '1'
+  MS50_SHORT_LEVEL_HOOKS: '1'
+  MS50_SHORT_ICEBERG_BRIDGE: '1'
+  MS50_HOOK_3D: '1'
+  MS50_CUE_DEPTH_FALLBACK: '1'
+  MS50_VOICE_ONLY: '1'
+  MS50_FOREGROUND_CUTOUT: '0'
+  MS50_NATURAL_NARRATION: '1'
+  MS50_EVIDENCE_CARDS: '1'
+  MS50_EVIDENCE_REVIEW_BUDGET: '18'
+  MS50_EVIDENCE_SEARCH_BUDGET: '36'
+  MS50_TARGET_CASES: '7'
+  MS50_TARGET_MIN_SECONDS: '420'
+  MS50_TARGET_MAX_SECONDS: '480'
+  MS50_ASR_LANGUAGE: 'hi'
+  MS50_ALIGNMENT_RECEIPT_REQUIRED: '1'
+  MS50_CUE_RECEIPT_REQUIRED: '1'
+  MS50_FULL_BOOKEND_CUES: '1'
+  MS50_DEPTH_CONTINUATION_REUSE: '1'
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  prep_master_blind85:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-original-exploration-route-audit' && github.event_name == 'push' && github.event.head_commit.message == 'Dry recheck exact cue routes after seven original exploration views' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout public transport only
+        uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - name: Validate pinned dispatch
+        env:
+          CASE_TOPIC: 'Previously approved private checkpoint'
+          MAX_CASES: '7'
+        run: |
+          set -euo pipefail
+          [[ "$LAB_REF" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$MAX_CASES" =~ ^([0-9]|1[0-9]|2[0-5])$ ]]
+          [[ -n "$CASE_TOPIC" && ${#CASE_TOPIC} -le 2048 ]]
+      - name: Create verified private staging release
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh create
+      - name: Retrieve and verify all 19 corrected checkpoint WAVs
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          LAB_REPO: habiburmunshi314-eng/content-factory-lab
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_RUN_ID=51930845267 LAB_REF=d8225e1ce00d27b2eac67d1e6b726b973f461545 bash runner_tools/scripts/ms50-private-exchange.sh get voice-checkpoint "$RUNNER_TEMP/ms50-resume.tar" >"$RUNNER_TEMP/ms50-resume-transport.log" 2>&1 || { echo 'CORRECTED_CHECKPOINT_TRANSPORT_FAILED'; exit 1; }
+          python3 - "$RUNNER_TEMP/ms50-resume.tar" "$RUNNER_TEMP/ms50-resume-voice" "$MS50_CORRECTED_VOICE_REF" <<'PY2'
+          import sys,tarfile,re,hashlib,json,shutil
+          from pathlib import Path
+          src,root=Path(sys.argv[1]),Path(sys.argv[2]);root.mkdir()
+          seen=set()
+          with tarfile.open(src,"r:*") as t:
+              for m in t.getmembers():
+                  rel=m.name.removeprefix("./")
+                  if m.isdir() and rel in ("",".","audio"):continue
+                  if not m.isfile() or rel in seen or not (rel=="voice_checkpoint.json" or re.fullmatch(r"audio/[0-9]{2}-(wav_path|level_callout_wav|level_room_wav)\.wav",rel)) or not 0<m.size<=100_000_000:raise SystemExit("CORRECTED_ARCHIVE_INVALID")
+                  seen.add(rel);dest=root/rel;dest.parent.mkdir(parents=True,exist_ok=True)
+                  with t.extractfile(m) as f,dest.open("xb") as o:shutil.copyfileobj(f,o)
+          x=json.loads((root/"voice_checkpoint.json").read_text());files=x.get("files",{})
+          if x.get("lab_ref")!=sys.argv[3] or x.get("stage")!="complete" or x.get("voice")!="Sadachbia" or x.get("version")!=1 or len(x.get("phases",[]))!=9 or len(files)!=19 or seen!=set(files)|{"voice_checkpoint.json"}:raise SystemExit("CORRECTED_CHECKPOINT_IDENTITY_INVALID")
+          for name,r in files.items():
+              p=root/name
+              with p.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
+              if digest!=r["sha256"] or p.stat().st_size!=r["bytes"]:raise SystemExit("CORRECTED_CHECKPOINT_HASH_INVALID")
+          print("CORRECTED_CHECKPOINT_VERIFIED=9:19")
+          PY2
+          rm -f "$RUNNER_TEMP/ms50-resume.tar" "$RUNNER_TEMP/ms50-resume-transport.log"
+      - name: Ephemeral checkout of pinned private Lab
+        uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve verified nine-phase alignment receipt privately
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_RUN_ID=51930845267 LAB_REF=d8225e1ce00d27b2eac67d1e6b726b973f461545 bash runner_tools/scripts/ms50-private-exchange.sh get alignment-receipt "$RUNNER_TEMP/ms50-alignment-receipt.json"
+          GITHUB_RUN_ID=51930845267 LAB_REF=d8225e1ce00d27b2eac67d1e6b726b973f461545 bash runner_tools/scripts/ms50-private-exchange.sh get assembly-proof "$RUNNER_TEMP/ms50-assembly-proof.json"
+          python3 - "$RUNNER_TEMP/ms50-alignment-receipt.json" "$RUNNER_TEMP/ms50-assembly-proof.json" "$MS50_CORRECTED_VOICE_REF" <<'PY2'
+          import json,sys
+          from pathlib import Path
+          a,b=map(lambda p:json.loads(Path(p).read_text()),sys.argv[1:3])
+          assert a["source_lab_ref"]==sys.argv[3] and len(a["phases"])==len(b)==9
+          for i,(x,y) in enumerate(zip(a["phases"],b)):
+              assert x["index"]==y["index"]==i and x["profile"]=="verified_selective_splice_mixed_acoustic" and x["voice_binding"]==y["new_voice_binding"] and x["patch_acoustic_proof"]["old_voice_binding"]==y["old_voice_binding"] and x["patch_acoustic_proof"]["pieces"]==y["pieces"]
+          print("CORRECTED_ASSEMBLY_PROOF_VERIFIED=9")
+          PY2
+      - name: Retrieve independently approved corrected cues
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_RUN_ID=51936770852 LAB_REF=1bfa8e0d998e89257730a6556409254ec6eb673d bash runner_tools/scripts/ms50-private-exchange.sh get cue-receipt "$RUNNER_TEMP/ms50-cue-receipt.json"
+          python3 - "$RUNNER_TEMP/ms50-cue-receipt.json" 1bfa8e0d998e89257730a6556409254ec6eb673d <<'PY2'
+          import json,sys
+          from pathlib import Path
+          a=json.loads(Path(sys.argv[1]).read_text())
+          assert a["source_lab_ref"]==sys.argv[2] and len(a["phases"])==9 and all(x["index"]==i and x.get("reviewed_rows") for i,x in enumerate(a["phases"]))
+          print("CORRECTED_CUE_RECEIPT_VERIFIED=9")
+          PY2
+      - name: Install only contract audit dependencies
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q numpy requests Pillow
+          python3 -m py_compile scripts/ms50-route-contract-preflight.py
+      - name: Dry evaluate exact source contracts without provider calls
+        working-directory: private_lab
+        env:
+          MS50_CUE_SOURCE_REF: '1bfa8e0d998e89257730a6556409254ec6eb673d'
+        run: |
+          set -euo pipefail
+          umask 077
+          PYTHONPATH=. python3 scripts/ms50-route-contract-preflight.py "$RUNNER_TEMP/ms50-resume-voice" "$RUNNER_TEMP/ms50-alignment-receipt.json" "$RUNNER_TEMP/ms50-cue-receipt.json" "$RUNNER_TEMP/route-check" >"$RUNNER_TEMP/route-check.log" 2>&1
+          grep -E '^(DRY_ROUTE_COUNTS=[0-9]+:[0-9]+:[0-9]+:[0-9]+:[0-9]+|DRY_DEPTH_DISTINCT=[0-9]+|DRY_VOICE_UNCHANGED=19)$' "$RUNNER_TEMP/route-check.log"
+      - name: Save private exact route report
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -s "$RUNNER_TEMP/route-check.log" ]; then
+            python3 runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/route-check.log" "$RUNNER_TEMP/route-check.redacted.log"
+            bash runner_tools/scripts/ms50-private-exchange.sh put route-check-log "$RUNNER_TEMP/route-check.redacted.log"
+          fi
+          p="$RUNNER_TEMP/route-check/route-contracts.json"
+          if [ -s "$p" ]; then
+            bash runner_tools/scripts/ms50-private-exchange.sh put route-contracts "$p"
+            repo=habiburmunshi314-eng/content-factory-lab
+            branch=lab-ms50-original-exploration-route-audit
+            [ "$(gh api "repos/$repo" --jq '.private')" = true ]
+            [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
+            python3 - "$p" "$RUNNER_TEMP/route-payload.json" "$branch" <<'PY2'
+          import sys,json,base64
+          from pathlib import Path
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Save dry exact route check","branch":sys.argv[3],"content":base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}))
+          PY2
+            gh api -X PUT "repos/$repo/contents/diagnostics/native-route-recheck.json" --input "$RUNNER_TEMP/route-payload.json" >/dev/null
+          fi
