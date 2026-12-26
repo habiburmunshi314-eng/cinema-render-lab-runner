@@ -7,7 +7,7 @@ for f in p.glob("frame-*.rgba"):
     raw=f.read_bytes()
     if len(raw)==1920*1080*4:
         Image.frombytes("RGBA",(1920,1080),raw).transpose(Image.Transpose.FLIP_TOP_BOTTOM).save(f.with_suffix(".png"))
-files=sorted(p.glob("frame-*.png"));imgs=[];thumbs=[];dimensions=[]
+files=sorted([*p.glob("frame-*.png"),*p.glob("frame-*.jpg")]);imgs=[];thumbs=[];dimensions=[]
 for x in files:
     im=Image.open(x).convert("RGB");dimensions.append(im.size)
     thumb=im.resize((384,216));imgs.append(np.asarray(thumb,dtype=np.float32));thumbs.append(thumb)
