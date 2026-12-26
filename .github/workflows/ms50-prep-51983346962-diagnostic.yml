@@ -1,0 +1,38 @@
+name: Recover free vision diagnostic
+on:
+  push:
+    branches: ["lab-ms50-prep-51983346962-diagnostic"]
+    paths: [".github/workflows/ms50-prep-51983346962-diagnostic.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: 'a224f34c4d7de05abd70eb28839788a1e262736a'
+jobs:
+  inspect:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-prep-51983346962-diagnostic' && github.event.head_commit.message == 'Recover actual free vision fallback diagnostic privately' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - name: Retrieve already saved private preparation log
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_RUN_ID=51983346962 bash runner_tools/scripts/ms50-private-exchange.sh get prep-prep-log "$RUNNER_TEMP/prep.log"
+          repo=habiburmunshi314-eng/content-factory-lab
+          branch=lab-ms50-prep-51983346962-diagnostic
+          [ "$(gh api "repos/$repo" --jq '.private')" = true ]
+          [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
+          python3 - "$RUNNER_TEMP/prep.log" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import json,sys,base64
+          from pathlib import Path
+          p=Path(sys.argv[1]); assert 0<p.stat().st_size<500000
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Save free vision private diagnostic","branch":sys.argv[3],"content":base64.b64encode(p.read_bytes()).decode()}))
+          PY
+          gh api -X PUT "repos/$repo/contents/diagnostics/prep-51983346962.log" --input "$RUNNER_TEMP/payload.json" >/dev/null
+          echo EXACT_PRIVATE_PREP_DIAGNOSTIC_SAVED
