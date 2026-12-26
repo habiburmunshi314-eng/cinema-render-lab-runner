@@ -10,10 +10,10 @@ concurrency:
   cancel-in-progress: false
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: 'd54b3f064dad769e6e06d4e4e06d7f11880fd5c7'
+  LAB_REF: '650ba23a85029aa37a10e2ea7f9633bd89b9242f'
 jobs:
   proof:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-d-69-proof-run' && github.event.head_commit.message == 'Verify UD16 number 69 silent black hole lensing five frames' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-d-69-proof-run' && github.event.head_commit.message == 'Verify UD16 number 69 documentary cue bound five frames' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -77,7 +77,13 @@ jobs:
           mkdir -p _case_assets
           printf '%s' '{"caseTitle":"Conceptual black hole accretion-disk lensing","cueSubject":"conceptual_black_hole_lensing","cueAssertion":"illustrative","photos":[],"nativeSlot":false,"documentary":true}' > _case_assets/kerr-proof.json
           export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
-          timeout 350 node core/render/render-video.mjs ud16-kerr-lensing --fps 30 --clip-start 0 --clip-end 0.16666666666666666 --duration 0.16666666666666666 --documentary --payload /_case_assets/kerr-proof.json --workers 1 --out "$RUNNER_TEMP/kerr-proof.mp4" > "$RUNNER_TEMP/kerr-proof.log" 2>&1
+          timeout 350 node core/render/render-video.mjs ud16-kerr-lensing --fps 30 --clip-start 0 --clip-end 0.16666666666666666 --duration 0.16666666666666666 --documentary --payload /_case_assets/kerr-proof.json --workers 1 --out "$RUNNER_TEMP/kerr-proof.mp4" > "$RUNNER_TEMP/kerr-proof.log" 2>&1 || { python3 - "$RUNNER_TEMP/kerr-proof.log" <<'PY'
+          import re,sys
+          x=open(sys.argv[1]).read()
+          for term in ["READY wait failed","documentary payload/photo decoding failed","documentary visual preflight","Cannot read properties of undefined","is not a function","does not provide an export","SyntaxError","TypeError","ReferenceError","ERR_MODULE_NOT_FOUND","TimeoutError","Error:"]:
+              if term in x: print("NATIVE_RENDER_DIAGNOSTIC="+term)
+          PY
+            exit 1; }
       - name: Independently inspect actual frames
         working-directory: private_lab
         run: |
