@@ -1,0 +1,121 @@
+name: UD30 Water World rebuilt original procedural scene five-frame tests
+on:
+  push:
+    branches: ["lab-ud30-water-world-rebuilt-fiveframe"]
+    paths: [".github/workflows/ud30-water-world-rebuilt-fiveframe.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: '4fa5bcf01f9121f496e39e15c194f5512191c700'
+  SOURCE_REPO: iamtechartist/water-world
+  SOURCE_COMMIT: '4be5224ef6499d76f15793216e5f34e3921a02bd'
+  LICENSE_BLOB: ff14a23afa11f668e3f5cd4003d41dd7fa41f2a3
+jobs:
+  visual:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-water-world-rebuilt-fiveframe' && github.event.head_commit.message == 'Rebuild procedural Water World and test five native frames per view' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Rebuild licensed original geometry and baked light from code only
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/water-world"
+          git init -q "$work"; cd "$work"
+          git remote add origin "https://github.com/$SOURCE_REPO.git"
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git sparse-checkout set --no-cone '/LICENSE' '/README.md' '/art/*.py' '/src/**' '!/src/sound.js' '!/src/sound-bank.js' '!/src/ta-loader.js'
+          git fetch --depth 1 --filter=blob:none origin "$SOURCE_COMMIT" >"$RUNNER_TEMP/water-fetch.log" 2>&1
+          git checkout --detach FETCH_HEAD >>"$RUNNER_TEMP/water-fetch.log" 2>&1
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test "$(git hash-object LICENSE)" = "$LICENSE_BLOB"
+          test ! -e public/models/world.glb
+          python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-water-world-build.py"
+          sudo apt-get update -qq >"$RUNNER_TEMP/water-install.log" 2>&1
+          sudo apt-get install -y -qq blender ffmpeg >>"$RUNNER_TEMP/water-install.log" 2>&1
+          mkdir -p "$RUNNER_TEMP/blender-config"
+          BLENDER_USER_CONFIG="$RUNNER_TEMP/blender-config" timeout 600 blender --background --factory-startup --threads 4 --python-exit-code 1 --python art/build.py -- --bake --size 1024 --samples 12 >"$RUNNER_TEMP/water-bake.log" 2>&1
+          test -s public/models/world_raw.glb
+          test -s public/models/world_lm.png
+          test -s public/models/world.json
+          python3 - <<'PY'
+          import struct,json,hashlib
+          from pathlib import Path
+          p=Path("public/models/world_raw.glb");buf=p.read_bytes();magic,version,total=struct.unpack_from("<4sII",buf);n,k=struct.unpack_from("<II",buf,12)
+          assert magic==b"glTF" and version==2 and total==len(buf)
+          d=json.loads(buf[20:20+n]);assert len(d["meshes"])==6
+          names=set()
+          for m in d["meshes"]:
+              names.add(m["name"])
+              for pr in m["primitives"]:
+                  assert {"POSITION","NORMAL","COLOR_0"}<=set(pr["attributes"])
+                  if m["name"]=="arch":assert "TEXCOORD_0" in pr["attributes"]
+          assert names=={"arch","det","veg","rock","boat_saffron","boat_coral"}
+          print("WATER_WORLD_REBUILT_PROCEDURAL_MESHES_VERIFIED=6")
+          PY
+          cp public/models/world_raw.glb public/models/world.glb
+          ffmpeg -y -loglevel error -i public/models/world_lm.png -c:v libwebp -quality 93 -compression_level 6 public/models/world_lm.webp
+          rm public/models/world_raw.glb public/models/world_lm.png
+          printf '%s' '<!doctype html><html><head><style>html,body,canvas{margin:0;width:100%;height:100%;display:block;overflow:hidden}button,#hint{display:none}</style></head><body><canvas id="c"></canvas><button id="snd"></button><button id="tour"><span>Tour</span></button><div id="hint"></div><script type="module" src="/src/main.js"></script></body></html>' > index.html
+      - name: Install renderer dependencies and capture two five-frame views
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/water-tools" "$RUNNER_TEMP/water-output"
+          cd "$RUNNER_TEMP/water-tools"
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund three@0.187.0 vite@8.3.5 playwright-core@1.51.1 >>"$RUNNER_TEMP/water-install.log" 2>&1
+          python3 -m pip install -q Pillow numpy
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-water-world-proof.mjs" .
+          ln -s "$RUNNER_TEMP/water-tools/node_modules" "$RUNNER_TEMP/water-world/node_modules"
+          cd "$RUNNER_TEMP/water-world"
+          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8080 --strictPort >"$RUNNER_TEMP/water-serve.log" 2>&1 &
+          srv=$!;trap 'kill "$srv" 2>/dev/null || true' EXIT
+          for i in {1..30}; do if curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null; then break; fi; sleep 1; done
+          curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null
+          export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+          cd "$RUNNER_TEMP/water-tools"
+          timeout 500 node ./ud30-water-world-proof.mjs "$RUNNER_TEMP/water-output" >"$RUNNER_TEMP/water-capture.log" 2>&1 || true
+          for kind in lagoon waterfall; do
+            mkdir -p "$RUNNER_TEMP/water-output/$kind"
+            if [ -s "$RUNNER_TEMP/water-output/error.json" ]; then cp "$RUNNER_TEMP/water-output/error.json" "$RUNNER_TEMP/water-output/$kind/error.json"; fi
+            ID="water-world-$kind" python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-water-world-verify.py" "$RUNNER_TEMP/water-output/$kind" >>"$RUNNER_TEMP/water-capture.log" 2>&1
+          done
+          grep -E '^QUICK_PROOF_(PASS|HOLD)=water-world-[a-z]+:[0-9]+$' "$RUNNER_TEMP/water-capture.log"
+      - name: Store only private proof and redacted diagnostics
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          repo="$LAB_REPO"; branch="lab-ud30-water-world-rebuilt-fiveframe"
+          test "$(gh api "repos/$repo" --jq '.private')" = true
+          test "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF"
+          for file in "$RUNNER_TEMP/water-output/lagoon/proof.json" "$RUNNER_TEMP/water-output/lagoon/proof.jpg" "$RUNNER_TEMP/water-output/waterfall/proof.json" "$RUNNER_TEMP/water-output/waterfall/proof.jpg" "$RUNNER_TEMP/water-bake.log" "$RUNNER_TEMP/water-capture.log" "$RUNNER_TEMP/water-fetch.log" "$RUNNER_TEMP/water-install.log" "$RUNNER_TEMP/water-serve.log"; do
+            [ -s "$file" ] || continue
+            name="$(basename "$file")"
+            if [[ "$file" == */water-output/* ]]; then name="$(basename "$(dirname "$file")")-$name"; fi
+            if [[ "$file" == *.log ]]; then
+              python3 runner_tools/scripts/ms50-redact-log.py "$file" "$RUNNER_TEMP/redacted.log"
+              file="$RUNNER_TEMP/redacted.log"
+            fi
+            python3 - "$file" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import sys,json,base64
+          from pathlib import Path
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Preserve private regenerated Water World source visual proof","branch":sys.argv[3],"content":base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}))
+          PY
+            gh api -X PUT "repos/$repo/contents/diagnostics/water-world-$name" --input "$RUNNER_TEMP/payload.json" >/dev/null
+            echo WATER_WORLD_PRIVATE_PROOF_SAVED="$name"
+          done
