@@ -1,17 +1,17 @@
-name: UD30 short silent visual qualification standalone Cheoma architecture
+name: UD30 short silent visual qualification cinematic Cheoma architecture exhibits
 run-name: "UD30 quick visuals #${{ github.run_number }}"
 on:
   push:
-    branches: ["lab-ud30-cheoma-api-proof"]
+    branches: ["lab-ud30-cheoma-studio-fiveframe"]
     paths: [".github/workflows/ud30-quick-proof.yml"]
 permissions:
   contents: read
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: '85d253483d9793aa9379805d9b97a612be62a338'
+  LAB_REF: '83fcfb36594caee1545c955418ff1e6c58c31592'
 jobs:
   private_stage:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-cheoma-api-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify three exact Joseon architecture types' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-cheoma-studio-fiveframe' && github.event_name == 'push' && github.event.head_commit.message == 'Test three Cheoma architecture exhibits at five frames' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +63,7 @@ jobs:
           assert p["version"]=="0.1.0" and p["license"]=="MIT"
           assert not any(f.suffix.lower() in {".mp3",".wav",".ogg",".m4a",".mp4",".webm",".glb",".gltf",".jpg",".png",".hdr"} for f in Path("node_modules/cheoma").rglob("*") if f.is_file()),"Unexpected bundled media"
           info=json.loads(Path("package-lock.json").read_text())["packages"]["node_modules/cheoma"]
+          assert info["integrity"]=="sha512-YJBsMCPYNke9ab8kKUFmFWhekXo7MmALDgvHiHsq7+gHwnCy5/1enHIwf5snJCzk0m9jZsByb/RZOy5+QRIIgQ=="
           Path("package-proof.json").write_text(json.dumps({"version":p["version"],"integrity":info.get("integrity"),"license_blob":"28f3da43ad71e49030ea19a440ab100ee72c4078"}))
           PY
           echo "SOURCE_COMMIT=npm:cheoma@0.1.0" >>"$GITHUB_ENV"
@@ -73,7 +74,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-cheoma-capture.mjs" capture.mjs
           printf '%s' '<!doctype html><html><head><style>html,body,canvas{margin:0;width:100%;height:100%;display:block;overflow:hidden}</style></head><body><canvas></canvas><script type="module" src="/main.mjs"></script></body></html>' > index.html
           echo "ROOT_MIT_VERIFIED=$ID"
-      - name: Actual ten-frame silent 1080p native procedural visual test
+      - name: Actual five-frame silent 1080p native procedural visual test
         env:
           ID: ${{ matrix.id }}
         run: |
@@ -128,7 +129,7 @@ jobs:
           set -euo pipefail
           umask 077
           repo=habiburmunshi314-eng/content-factory-lab
-          branch=lab-ud30-cheoma-api-proof
+          branch=lab-ud30-cheoma-studio-fiveframe
           [ "$(gh api "repos/$repo" --jq '.private')" = true ]
           [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
           for id in cheoma-palace cheoma-temple cheoma-house; do
