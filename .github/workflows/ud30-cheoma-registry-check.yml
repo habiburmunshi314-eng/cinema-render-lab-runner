@@ -4,7 +4,7 @@ on:
     branches: ["lab-ud30-cheoma-registry-check"]
     paths: [".github/workflows/ud30-cheoma-registry-check.yml"]
 permissions:
-  conelevents: read
+  contents: read
 jobs:
   verify:
     if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-cheoma-registry-check' && github.event.head_commit.message == 'Verify eleven actual qualified source bundles and scene guards' }}
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: habiburmunshi314-eng/conelevent-factory-lab
+          repository: habiburmunshi314-eng/content-factory-lab
           ref: 'd618bb4e5a80e3720b741507d6154af77558c8f3'
           token: ${{ secrets.LAB_REPO_PAT }}
           persist-credentials: false
