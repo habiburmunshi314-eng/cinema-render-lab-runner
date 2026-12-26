@@ -1,17 +1,17 @@
-name: UD30 short silent visual qualification standalone procedural terrain
+name: UD30 short silent visual qualification standalone Cheoma architecture
 run-name: "UD30 quick visuals #${{ github.run_number }}"
 on:
   push:
-    branches: ["lab-ud30-terrain-proof"]
+    branches: ["lab-ud30-cheoma-api-proof"]
     paths: [".github/workflows/ud30-quick-proof.yml"]
 permissions:
   contents: read
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: '62e7eeaa58ff29943088c53650a94aeef7338d94'
+  LAB_REF: '85d253483d9793aa9379805d9b97a612be62a338'
 jobs:
   private_stage:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-terrain-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify two procedural terrain camera scenes' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-cheoma-api-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify three exact Joseon architecture types' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -30,8 +30,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - id: procedural-terrain-finite
-          - id: procedural-terrain-mini
+          - id: cheoma-palace
+          - id: cheoma-temple
+          - id: cheoma-house
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,24 +53,24 @@ jobs:
           mkdir -p "$RUNNER_TEMP/quick-tools" "$RUNNER_TEMP/quick-output"
           cd "$RUNNER_TEMP/quick-tools"
           npm init -y >/dev/null
-          npm install --ignore-scripts --no-audit --no-fund procedural-terrains@2.0.0 three@0.185.1 playwright-core@1.51.1 vite@5.4.21 >"$RUNNER_TEMP/install.log" 2>&1
-          [ "$(git hash-object node_modules/procedural-terrains/LICENSE)" = 7e782edcfedf8078e639f2803a153306530b847d ]
-          grep -qi 'permission is hereby granted' node_modules/procedural-terrains/LICENSE
+          npm install --ignore-scripts --no-audit --no-fund cheoma@0.1.0 three@0.185.1 playwright-core@1.51.1 vite@5.4.21 >"$RUNNER_TEMP/install.log" 2>&1
+          [ "$(git hash-object node_modules/cheoma/LICENSE)" = 28f3da43ad71e49030ea19a440ab100ee72c4078 ]
+          grep -qi 'permission is hereby granted' node_modules/cheoma/LICENSE
           python3 - <<'PY'
           import json
           from pathlib import Path
-          p=json.loads(Path("node_modules/procedural-terrains/package.json").read_text())
-          assert p["version"]=="2.0.0" and p["license"]=="MIT"
-          assert not any(f.suffix.lower() in {".mp3",".wav",".ogg",".m4a",".mp4",".webm",".glb",".gltf",".jpg",".png",".hdr"} for f in Path("node_modules/procedural-terrains").rglob("*") if f.is_file()),"Unexpected bundled media"
-          info=json.loads(Path("package-lock.json").read_text())["packages"]["node_modules/procedural-terrains"]
-          Path("package-proof.json").write_text(json.dumps({"version":p["version"],"integrity":info.get("integrity"),"license_blob":"7e782edcfedf8078e639f2803a153306530b847d"}))
+          p=json.loads(Path("node_modules/cheoma/package.json").read_text())
+          assert p["version"]=="0.1.0" and p["license"]=="MIT"
+          assert not any(f.suffix.lower() in {".mp3",".wav",".ogg",".m4a",".mp4",".webm",".glb",".gltf",".jpg",".png",".hdr"} for f in Path("node_modules/cheoma").rglob("*") if f.is_file()),"Unexpected bundled media"
+          info=json.loads(Path("package-lock.json").read_text())["packages"]["node_modules/cheoma"]
+          Path("package-proof.json").write_text(json.dumps({"version":p["version"],"integrity":info.get("integrity"),"license_blob":"28f3da43ad71e49030ea19a440ab100ee72c4078"}))
           PY
-          echo "SOURCE_COMMIT=npm:procedural-terrains@2.0.0" >>"$GITHUB_ENV"
-          echo "SOURCE_REPO=ZyFou/ProceduralTerrains" >>"$GITHUB_ENV"
-          echo "LICENSE_BLOB=7e782edcfedf8078e639f2803a153306530b847d" >>"$GITHUB_ENV"
+          echo "SOURCE_COMMIT=npm:cheoma@0.1.0" >>"$GITHUB_ENV"
+          echo "SOURCE_REPO=midagedev/cheoma" >>"$GITHUB_ENV"
+          echo "LICENSE_BLOB=28f3da43ad71e49030ea19a440ab100ee72c4078" >>"$GITHUB_ENV"
           python3 -m pip install -q Pillow numpy
-          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-terrain-scene.mjs" main.mjs
-          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-terrain-capture.mjs" capture.mjs
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-cheoma-scene.mjs" main.mjs
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-cheoma-capture.mjs" capture.mjs
           printf '%s' '<!doctype html><html><head><style>html,body,canvas{margin:0;width:100%;height:100%;display:block;overflow:hidden}</style></head><body><canvas></canvas><script type="module" src="/main.mjs"></script></body></html>' > index.html
           echo "ROOT_MIT_VERIFIED=$ID"
       - name: Actual ten-frame silent 1080p native procedural visual test
@@ -127,10 +128,10 @@ jobs:
           set -euo pipefail
           umask 077
           repo=habiburmunshi314-eng/content-factory-lab
-          branch=lab-ud30-terrain-proof
+          branch=lab-ud30-cheoma-api-proof
           [ "$(gh api "repos/$repo" --jq '.private')" = true ]
           [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
-          for id in procedural-terrain-finite procedural-terrain-mini; do
+          for id in cheoma-palace cheoma-temple cheoma-house; do
             for type in proof preview capture-log; do
               file="$RUNNER_TEMP/$id-$type"
               if bash runner_tools/scripts/ms50-private-exchange.sh get "$id-$type" "$file" >/dev/null 2>&1; then
