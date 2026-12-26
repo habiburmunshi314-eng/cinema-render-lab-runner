@@ -1,4 +1,4 @@
-name: UD16 #78 rural village five-frame Lab proof
+name: UD16 number 78 rural village five-frame Lab proof
 on:
   push:
     branches: ["lab-ud16-d-78-proof-run"]
@@ -13,7 +13,7 @@ env:
   LAB_REF: '7ab2ff6f26d1ce1158f1c7cfd75b385fb933eee0'
 jobs:
   proof:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-d-78-proof-run' && github.event.head_commit.message == 'Verify UD16 #78 silent rural village five frames' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-d-78-proof-run' && github.event.head_commit.message == 'Verify UD16 number 78 silent rural village five frames' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
