@@ -1,8 +1,8 @@
-name: UD30 short silent visual qualification batch 1
+name: UD30 short silent visual qualification batch 2
 run-name: "UD30 quick visuals #${{ github.run_number }}"
 on:
   push:
-    branches: ["lab-ud30-quick-proof-batch1"]
+    branches: ["lab-ud30-quick-proof-batch2"]
     paths: [".github/workflows/ud30-quick-proof.yml"]
 permissions:
   contents: read
@@ -11,7 +11,7 @@ env:
   LAB_REF: '8146d33942560da340c814e3371053832d213082'
 jobs:
   private_stage:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-quick-proof-batch1' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify first four licensed visual candidates in fifteen frames' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-quick-proof-batch2' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify nine licensed visual candidates in ten frames' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -33,15 +33,48 @@ jobs:
           - id: navis
             repo: winchxyz/navis
             license: 3eebf9e6d2b002ff1452420e3bcbf2427fc350fc
+            three: '0.170.0'
+            query: ''
           - id: open-water
             repo: Leonxlnx/open-water
             license: be5e7544e0fd12bd4243f7ec7f972e3e15b1f0f8
+            three: '0.170.0'
+            query: ''
           - id: jungle-trail
             repo: StarKnightt/jungle-trail
             license: 283e3a012588b7e6650a0b46bae703f470d8cf71
+            three: '0.170.0'
+            query: ''
           - id: webgpu-black-hole
             repo: dgreenheck/webgpu-black-hole
             license: a37eda3801e293d52160b4820ceeb21389666783
+            three: '0.181.1'
+            query: ''
+          - id: athenaion
+            repo: Leonxlnx/athenaion
+            license: cfa96d6a91fe8daca90f04a60e3e7031db61db90
+            three: '0.186.1'
+            query: '?shot=1&quality=preview'
+          - id: golden-temple
+            repo: Leonxlnx/golden-temple
+            license: cfa96d6a91fe8daca90f04a60e3e7031db61db90
+            three: '0.186.1'
+            query: ''
+          - id: cheoma
+            repo: midagedev/cheoma
+            license: 28f3da43ad71e49030ea19a440ab100ee72c4078
+            three: '0.185.1'
+            query: ''
+          - id: napali
+            repo: Leonxlnx/napali
+            license: cfa96d6a91fe8daca90f04a60e3e7031db61db90
+            three: '0.170.0'
+            query: ''
+          - id: monolithwilds
+            repo: Leonxlnx/monolithwilds
+            license: 1b61a70be020adabc5c306d0609f53c60f417f6f
+            three: '0.186.0'
+            query: ''
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,31 +107,38 @@ jobs:
       - name: Local pinned renderer dependencies only
         env:
           ID: ${{ matrix.id }}
+          THREE_VERSION: ${{ matrix.three }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/quick-tools" "$RUNNER_TEMP/quick-output"
           cd "$RUNNER_TEMP/quick-tools"
           npm init -y >/dev/null
           if [ "$ID" = webgpu-black-hole ]; then
-            npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@0.181.1 tweakpane@4.0.1 >"$RUNNER_TEMP/install.log" 2>&1
+            npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@"$THREE_VERSION" tweakpane@4.0.1 >"$RUNNER_TEMP/install.log" 2>&1
           else
-            npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@0.170.0 >"$RUNNER_TEMP/install.log" 2>&1
+            npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@"$THREE_VERSION" >"$RUNNER_TEMP/install.log" 2>&1
           fi
           python3 -m pip install -q Pillow numpy
-          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-quick-proof.mjs" .
-      - name: Capture 15 actual silent CPU display frames
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-quick-proof.mjs" ./quick-proof.mjs
+          test -s quick-proof.mjs
+      - name: Capture 10 actual silent CPU display frames
         env:
           ID: ${{ matrix.id }}
+          UD30_QUERY: ${{ matrix.query }}
+          UD30_FRAME_COUNT: "10"
         run: |
           set -euo pipefail
           umask 077
           cd "$RUNNER_TEMP/visual-source"
           ln -s "$RUNNER_TEMP/quick-tools/node_modules" dependencies
+          ln -s "$RUNNER_TEMP/quick-tools/node_modules" node_modules
           python3 - "$ID" <<'PY'
-          import sys
+          import sys,re
           from pathlib import Path
           p=Path("index.html");s=p.read_text()
-          s=s.replace("https://cdn.jsdelivr.net/npm/three@0.170.0/","/dependencies/three/")
+          s=re.sub(r"https://cdn\.jsdelivr\.net/npm/three@[^/]+/","/dependencies/three/",s)
+          if sys.argv[1] != "webgpu-black-hole" and "importmap" not in s:
+              s=s.replace("<script type=\"module\"",'<script type="importmap">{"imports":{"three":"/dependencies/three/build/three.module.js","three/webgpu":"/dependencies/three/build/three.webgpu.js","three/tsl":"/dependencies/three/build/three.tsl.js","three/addons/":"/dependencies/three/examples/jsm/"}}</script><script type="module"',1)
           if sys.argv[1]=="webgpu-black-hole":
               s=s.replace("<script type=\"module\"",'<script type="importmap">{"imports":{"three":"/dependencies/three/build/three.module.js","three/webgpu":"/dependencies/three/build/three.webgpu.js","three/tsl":"/dependencies/three/build/three.tsl.js","three/addons/":"/dependencies/three/examples/jsm/","tweakpane":"/dependencies/tweakpane/dist/tweakpane.js"}}</script><script type="module"',1)
           p.write_text(s)
@@ -106,10 +146,12 @@ jobs:
           python3 -m http.server 8080 --bind 127.0.0.1 >"$RUNNER_TEMP/serve.log" 2>&1 &
           srv=$!
           trap 'kill "$srv" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do if curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null; then break; fi; sleep 0.5; done
+          curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null
           export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
           cd "$RUNNER_TEMP/quick-tools"
-          if timeout 220 node quick-proof.mjs "$RUNNER_TEMP/visual-source" "$RUNNER_TEMP/quick-output" "$ID" >"$RUNNER_TEMP/capture.log" 2>&1 && python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-verify-quick.py" "$RUNNER_TEMP/quick-output" >>"$RUNNER_TEMP/capture.log" 2>&1; then
-            grep -E '^QUICK_PROOF_PASS=[a-z-]+:15$' "$RUNNER_TEMP/capture.log"
+          if timeout 220 node ./quick-proof.mjs "$RUNNER_TEMP/visual-source" "$RUNNER_TEMP/quick-output" "$ID" >"$RUNNER_TEMP/capture.log" 2>&1 && python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-verify-quick.py" "$RUNNER_TEMP/quick-output" >>"$RUNNER_TEMP/capture.log" 2>&1; then
+            grep -E '^QUICK_PROOF_PASS=[a-z-]+:10$' "$RUNNER_TEMP/capture.log"
           else
             echo "QUICK_PROOF_HOLD=$ID"
           fi
@@ -149,14 +191,14 @@ jobs:
           set -euo pipefail
           umask 077
           repo=habiburmunshi314-eng/content-factory-lab
-          branch=lab-ud30-quick-proof-batch1
+          branch=lab-ud30-quick-proof-batch2
           [ "$(gh api "repos/$repo" --jq '.private')" = true ]
           [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
-          for id in navis open-water jungle-trail webgpu-black-hole; do
-            for type in proof preview; do
+          for id in navis open-water jungle-trail webgpu-black-hole athenaion golden-temple cheoma napali monolithwilds; do
+            for type in proof preview capture-log; do
               file="$RUNNER_TEMP/$id-$type"
               if bash runner_tools/scripts/ms50-private-exchange.sh get "$id-$type" "$file" >/dev/null 2>&1; then
-                ext=json; [ "$type" = preview ] && ext=jpg
+                ext=json; if [ "$type" = preview ]; then ext=jpg; elif [ "$type" = capture-log ]; then ext=log; fi
                 python3 - "$file" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
           import sys,json,base64
           from pathlib import Path
