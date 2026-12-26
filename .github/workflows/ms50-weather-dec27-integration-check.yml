@@ -1,0 +1,67 @@
+name: Integrated weather five frame checks
+on:
+  push:
+    branches: ["lab-ms50-weather-dec27-integration-check"]
+    paths: [".github/workflows/ms50-weather-dec27-integration-check.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: '06a5149284117f272f4383f5d3ef4f7c382e3e9d'
+  MS50_VOICE_ONLY: '1'
+jobs:
+  fixture:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-weather-dec27-integration-check' && github.event_name == 'push' && github.event.head_commit.message == 'Verify integrated isolated original weather renderer and offline regressions' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline regressions
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy >"$RUNNER_TEMP/weather-integrated-deps.log" 2>&1
+          python3 -B -m unittest discover -s tests -v >"$RUNNER_TEMP/weather-regressions.log" 2>&1 || { echo WEATHER_REGRESSION_FAILED; grep -E '^(FAIL|ERROR):|^Ran |^FAILED' "$RUNNER_TEMP/weather-regressions.log" | tail -20; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/weather-regressions.log"
+          python3 - <<'PY'
+          from engine_v72.v13_multistyle_50_bridge import _qualified_catalog
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          assert any(s["style_id"]=="ms50-original-weather-storm" for s in _qualified_catalog())
+          assert all(verified_native_source(x) for x in WINDOWS if x["style_id"]=="ms50-original-weather-storm")
+          print("WEATHER_CATALOG_AND_HASHES_OK=2")
+          PY
+      - name: Render both native fixtures through Lab production renderer
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; }
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/weather-node-deps.log" 2>&1
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p style_engine_50/_case_assets
+          cp diagnostics/weather-fixtures/lighthouse.json style_engine_50/_case_assets/weather-lighthouse.json
+          cp diagnostics/weather-fixtures/storm.json style_engine_50/_case_assets/weather-storm.json
+          cd style_engine_50
+          for id in lighthouse storm; do
+            out="$RUNNER_TEMP/weather-$id.mp4"
+            node core/render/render-video.mjs ms50-original-weather-storm --aspect 16:9 --fps 30 --duration 0.1666666667 --clip-start 1.8 --clip-end 1.9666666667 --documentary --payload "/_case_assets/weather-$id.json" --workers 1 --out "$out" >"$RUNNER_TEMP/weather-standard-$id.log" 2>&1 || { echo "WEATHER_STANDARD_FAILED=$id"; grep -E 'READY wait failed|[Ee]rror:|nonblank|preflight|documentary payload' "$RUNNER_TEMP/weather-standard-$id.log" | tail -5 | cut -c1-300; exit 1; }
+            ffprobe -v error -count_frames -show_streams -of json "$out" >"$RUNNER_TEMP/weather-$id.json"
+            python3 - "$RUNNER_TEMP/weather-$id.json" "$id" <<'PY'
+          import sys,json
+          rows=json.load(open(sys.argv[1]))["streams"]
+          assert len(rows)==1 and rows[0]['codec_type']=='video'
+          r=rows[0];assert r['width']==1920 and r['height']==1080 and r['r_frame_rate']=='30/1' and int(r['nb_read_frames'])==5, r
+          print("WEATHER_STANDARD_RENDER_PASS="+sys.argv[2]+":5:1920x1080:30:silent")
+          PY
+          done
