@@ -1,0 +1,100 @@
+name: Offline test diagnosis
+run-name: "Offline test diagnosis #${{ github.run_number }}"
+
+on:
+  push:
+    branches: ["lab-ms50-offline-regression-diagnostic"]
+    paths: [".github/workflows/ms50-offline-regression-diagnostic.yml"]
+
+permissions:
+  contents: read
+concurrency:
+  group: ms50-secure-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: '1e346ec69034a7fa5d4a115e6de91fbb26516b83'
+  MS50_CORRECTED_VOICE_REF: 'd8225e1ce00d27b2eac67d1e6b726b973f461545'
+  V13_MULTISTYLE_50: '1'
+  MS50_STRICT_3D: '1'
+  MS50_TIMED_SHOTS: '1'
+  MS50_TOPIC_BOOKENDS: '1'
+  MS50_COMPACT_LEVELS: '1'
+  MS50_SHORT_LEVEL_HOOKS: '1'
+  MS50_SHORT_ICEBERG_BRIDGE: '1'
+  MS50_HOOK_3D: '1'
+  MS50_CUE_DEPTH_FALLBACK: '1'
+  MS50_VOICE_ONLY: '1'
+  MS50_FOREGROUND_CUTOUT: '0'
+  MS50_NATURAL_NARRATION: '1'
+  MS50_EVIDENCE_CARDS: '1'
+  MS50_EVIDENCE_REVIEW_BUDGET: '18'
+  MS50_EVIDENCE_SEARCH_BUDGET: '36'
+  MS50_TARGET_CASES: '7'
+  MS50_TARGET_MIN_SECONDS: '420'
+  MS50_TARGET_MAX_SECONDS: '480'
+  MS50_ASR_LANGUAGE: 'hi'
+  MS50_ALIGNMENT_RECEIPT_REQUIRED: '1'
+  MS50_CUE_RECEIPT_REQUIRED: '1'
+  MS50_FULL_BOOKEND_CUES: '1'
+  MS50_DEPTH_CONTINUATION_REUSE: '1'
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  verify:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-offline-regression-diagnostic' && github.event.head_commit.message == 'Reproduce offline regressions and save exact private failure diagnostics' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install same offline test dependencies
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
+          python3 -m pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+      - name: Reproduce failing suite
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          umask 077
+          rc=0
+          python3 -B -m unittest discover -s tests -v > "$RUNNER_TEMP/offline-test-diagnostic.log" 2>&1 || rc=$?
+          python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/offline-test-diagnostic.log" "$RUNNER_TEMP/offline-test-diagnostic.redacted.log"
+          grep -E '^(FAIL:|ERROR:|Ran [0-9]+ tests|FAILED \(|OK$)' "$RUNNER_TEMP/offline-test-diagnostic.redacted.log" || true
+          echo OFFLINE_TEST_EXIT=$rc
+      - name: Save private exact diagnostic to isolated branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          repo=habiburmunshi314-eng/content-factory-lab
+          branch=lab-ms50-offline-regression-diagnostic
+          [ "$(gh api "repos/$repo" --jq '.private')" = true ]
+          [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
+          python3 - "$RUNNER_TEMP/offline-test-diagnostic.redacted.log" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import json,sys,base64
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          assert p.is_file() and p.stat().st_size<500000
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Save isolated offline test diagnosis","branch":sys.argv[3],"content":base64.b64encode(p.read_bytes()).decode()}))
+          PY
+          gh api -X PUT "repos/$repo/contents/diagnostics/offline-regression-diagnostic.log" --input "$RUNNER_TEMP/payload.json" >/dev/null
+          echo OFFLINE_TEST_DIAGNOSTIC_PRIVATE_SAVED
