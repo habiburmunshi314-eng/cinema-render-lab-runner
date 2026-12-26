@@ -1,0 +1,204 @@
+name: Verify twenty-six new licensed Lab bundles and exact routing
+on:
+  push:
+    branches: ["lab-ud16-first-eight-registry-check"]
+    paths: [".github/workflows/ud16-first-eight-registry-check.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-first-eight-registry-check' && github.event.head_commit.message == 'Verify first eight licensed UD16 source scenes and all existing exact scene contracts' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '186428b98447990b5180daf1045c7bc68e9b7e27'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Actual source integrity and exact cue test
+        run: |
+          set -euo pipefail
+          python3 -m py_compile engine_v72/ms50_native_cue_windows.py engine_v72/v13_multistyle_50_bridge.py
+          python3 - <<'PY'
+          from pathlib import Path
+          from types import SimpleNamespace
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source,runtime_native_window,candidate_window
+          root=Path("style_engine_50")
+          ids=["ud30-navis-flooded-cathedral-exact","ud30-room-at-dawn-exact","ud30-open-water-sunset-exact","ud30-monolith-observatory-exact","ud30-monolith-temple-exact","ud30-horsetail-waterfall-exact","ud30-sakura-canopy-exact","ud30-nightscape-cloud-sea-exact","ud30-coastal-shore-exact","ud30-coastal-breaker-exact","ud30-blackhole-raymarch-exact","ud30-jungle-canopy-exact","ud30-jungle-ruins-exact","ud30-cheoma-palace-exact","ud30-cheoma-temple-exact","ud30-cheoma-house-exact","ud30-casa-cliffside-lounge-exact","ud30-golden-temple-pagoda-exact","ud30-water-world-lagoon-exact","ud30-athenaion-temple-exact","ud30-athenaion-columns-exact","ud30-codefilms-lotus-pond-exact","ud30-babylon-gate-exact","ud30-babylon-lion-exact","ud30-ring-shadow-saturn-exact","ud30-ink-dragon-sculpture-exact","ud30-castle-gothic-exact","ud30-city-skyline-exact","ud30-sakura-tomabune-exact","ud30-halcyon-mackerel-school-exact","ud30-sun-temple-court-exact","ud30-procedural-terrain-canyon-exact","ud30-forbidden-pavilion-exact","ud30-halo-mountain-ring-exact","ud30-neon-zenith-rainy-street-exact","ud30-napali-tropical-coast-exact"]
+          for id in ids:
+              row=next(x for x in WINDOWS if x["id"]==id)
+              assert verified_native_source(row,root),f"Digest mismatch: {id}"
+          cases=[
+            ("Conceptual open ocean at sunset","open_ocean_at_sunset","open ocean at sunset","maritime","timeless",ids[2]),
+            ("Fictional drowned observatory","fictional_drowned_observatory","drowned observatory","architecture","unknown",ids[3]),
+            ("Fictional inverted temple","fictional_inverted_temple","inverted temple","architecture","unknown",ids[4]),
+            ("Conceptual snowy granite cliff waterfall","snowy_granite_cliff_waterfall","snowy granite cliff waterfall","nature","timeless",ids[5]),
+            ("Conceptual blooming cherry blossom canopy","cherry_blossom_tree_canopy","cherry blossom tree canopy","nature","timeless",ids[6]),
+            ("Conceptual moonlit cloud sea","moonlit_cloud_sea","moonlit cloud sea","nature","timeless",ids[7]),
+            ("Conceptual rocky shoreline waves","rocky_shoreline_waves","rocky shoreline waves","nature","timeless",ids[8]),
+            ("Conceptual breaking coastal swells","breaking_coastal_swells","breaking coastal swells","maritime","timeless",ids[9]),
+            ("Conceptual Schwarzschild black hole","schwarzschild_black_hole","Schwarzschild black hole","space","timeless",ids[10]),
+            ("Conceptual tropical jungle trail","tropical_jungle_trail","tropical jungle trail","nature","timeless",ids[11]),
+            ("Fictional overgrown jungle ruins","overgrown_jungle_ruins","overgrown jungle ruins","architecture","unknown",ids[12]),
+            ("Conceptual Joseon palace hall model","joseon_palace_hall_model","Joseon palace hall","architecture","early_modern",ids[13]),
+            ("Conceptual Korean Buddhist temple hall model","korean_buddhist_temple_hall_model","Korean Buddhist temple hall","history","early_modern",ids[14]),
+            ("Traditional Korean hanok model","traditional_korean_hanok_model","traditional Korean hanok","architecture","historical_unknown",ids[15]),
+            ("Conceptual modern cliffside living room at sunset","modern_cliffside_living_room_at_sunset","modern cliffside living room at sunset","architecture","contemporary",ids[16]),
+            ("Conceptual Japanese five-storey pagoda","japanese_five_storey_pagoda","Japanese five-storey pagoda","architecture","historical_unknown",ids[17]),
+            ("Fictional turquoise lagoon pavilions","fictional_turquoise_lagoon_pavilions","fictional turquoise lagoon pavilions","fantasy","timeless",ids[18]),
+            ("Conceptual Greek Doric temple","conceptual_greek_doric_temple","Greek Doric temple","architecture","ancient",ids[19]),
+            ("Classical Greek column orders","classical_greek_column_orders","classical Greek column orders","history","ancient",ids[20]),
+            ("Illustrative pink lotus flower closeup","pink_lotus_flower_closeup","pink lotus flower closeup","biology","timeless",ids[21]),
+            ("Ishtar Gate reconstruction","ishtar_gate_reconstruction","Ishtar Gate","history","ancient",ids[22]),
+            ("Babylon Processional Way lion relief","babylon_processional_way_lion_relief","Processional Way lion relief","architecture","ancient",ids[23]),
+            ("Illustrative East Asian mythological dragon","east_asian_mythological_dragon","East Asian mythological dragon","mythology","timeless",ids[25]),
+            ("Fictional Gothic castle","fictional_gothic_castle","Gothic castle","architecture","medieval",ids[26]),
+            ("Fictional modern waterfront city","fictional_modern_waterfront_city","modern waterfront city","architecture","contemporary",ids[27]),
+            ("Traditional Japanese tomabune","traditional_japanese_tomabune","Japanese tomabune","maritime","historical_unknown",ids[28]),
+            ("Illustrative Atlantic mackerel school","atlantic_mackerel_school","Atlantic mackerel","biology","timeless",ids[29]),
+            ("Fictional solar temple","fictional_solar_temple","solar temple","mythology","ancient",ids[30]),
+            ("Conceptual eroded sandstone canyon","eroded_sandstone_canyon","eroded sandstone canyon","geology","timeless",ids[31]),
+            ("Traditional Chinese palace pavilion","generic_traditional_chinese_palace_pavilion","Chinese palace pavilion","architecture","early_modern",ids[32]),
+            ("Fictional mountain ring architecture","fictional_mountain_ring_architecture","mountain ring architecture","architecture","future",ids[33]),
+            ("Fictional futuristic neon city street","fictional_futuristic_neon_city_street","futuristic neon city street","technology","future",ids[34]),
+            ("Fictional tropical green coastal cliffs","fictional_tropical_green_coastal_cliffs","tropical green coastal cliffs","nature","timeless",ids[35]),
+          ]
+          for title,sub,spoken,domain,era,expected in cases:
+              i=SimpleNamespace(domain=domain,era=era)
+              r=runtime_native_window(title,sub,spoken,i,"illustrative",root=root)
+              assert r and r["id"]==expected,expected
+              assert candidate_window(title,sub,spoken,i,"observed") is None
+              assert candidate_window(title,"unrelated_subject",spoken,i,"illustrative") is None
+              assert candidate_window(title,sub,"actual archival photograph "+spoken,i,"illustrative") is None
+          m=runtime_native_window("Conceptual modern cliffside living room at sunset","modern_cliffside_living_room_at_sunset","modern cliffside living room at sunset",SimpleNamespace(domain="architecture",era="contemporary"),"illustrative",root=root)
+          assert "CC0 Poly Haven qwantani_sunset" in m["media"] and "ambientCG" in m["media"]
+          print("CASA_EXPLICIT_CC0_MEDIA_PROVENANCE_PASS")
+          w=runtime_native_window("Fictional turquoise lagoon pavilions","fictional_turquoise_lagoon_pavilions","fictional turquoise lagoon pavilions",SimpleNamespace(domain="fantasy",era="timeless"),"illustrative",root=root)
+          assert "regenerated from exact licensed code" in w["media"] and "no imported models" in w["media"]
+          print("WATER_WORLD_REGENERATED_MODEL_PROVENANCE_PASS")
+          m=runtime_native_window("Ishtar Gate reconstruction","ishtar_gate_reconstruction","Ishtar Gate",SimpleNamespace(domain="history",era="ancient"),"illustrative",root=root)
+          assert "CC0 Poly Haven" in m["media"] and "no reference photos" in m["media"]
+          print("BABYLON_EXPLICIT_CC0_MEDIA_PROVENANCE_PASS")
+          i=SimpleNamespace(domain="space",era="timeless")
+          title="Voyager 1"; subject="saturn_ring_structures"; spoken="Saturn rings"
+          for a in ("observed","illustrative"):
+              x=runtime_native_window(title,subject,spoken,i,a,root=root)
+              assert x and x["id"]==ids[24] and "not observation" in x["media"]
+          assert candidate_window(title,subject,spoken,i,"negated") is None
+          assert candidate_window(title,subject,"actual photograph of Saturn rings",i,"illustrative") is None
+          assert candidate_window(title,"uranus_rings",spoken,i,"illustrative") is None
+          assert candidate_window("Ancient Egypt",subject,spoken,i,"illustrative") is None
+          print("RING_EXPLANATORY_OBSERVED_AND_ILLUSTRATIVE_GUARDS_PASS")
+          d=runtime_native_window("Illustrative East Asian mythological dragon","east_asian_mythological_dragon","East Asian mythological dragon",SimpleNamespace(domain="mythology",era="timeless"),"illustrative",root=root)
+          assert "regenerated from licensed source" in d["media"] and "no imported models" in d["media"]
+          print("DRAGON_REGENERATED_PROVENANCE_PASS")
+          c=runtime_native_window("Fictional Gothic castle","fictional_gothic_castle","Gothic castle",SimpleNamespace(domain="architecture",era="medieval"),"illustrative",root=root)
+          assert "regenerated from licensed procedural source" in c["media"] and "no imported models" in c["media"]
+          print("CASTLE_REGENERATED_PROVENANCE_PASS")
+          c=runtime_native_window("Fictional modern waterfront city","fictional_modern_waterfront_city","modern waterfront city",SimpleNamespace(domain="architecture",era="contemporary"),"illustrative",root=root)
+          assert "regenerated from source" in c["media"] and "No imported models" in c["media"]
+          print("CITY_REGENERATED_PROVENANCE_PASS")
+          b=runtime_native_window("Traditional Japanese tomabune","traditional_japanese_tomabune","Japanese tomabune",SimpleNamespace(domain="maritime",era="historical_unknown"),"illustrative",root=root)
+          assert "regenerated plank by plank" in b["media"] and "No imported models/textures" in b["media"]
+          print("BOAT_REGENERATED_PROVENANCE_PASS")
+          f=runtime_native_window("Illustrative Atlantic mackerel school","atlantic_mackerel_school","Atlantic mackerel",SimpleNamespace(domain="biology",era="timeless"),"illustrative",root=root)
+          assert "CC0 Mint original" in f["media"] and "not a museum scan" in f["media"]
+          print("FISH_CC0_PROVENANCE_PASS")
+          s=runtime_native_window("Fictional solar temple","fictional_solar_temple","solar temple",SimpleNamespace(domain="mythology",era="ancient"),"illustrative",root=root)
+          assert "selected source lines only" in s["media"] and "No source embedded assets" in s["media"]
+          print("SUN_ORIGINAL_GEOMETRY_PROVENANCE_PASS")
+          t=runtime_native_window("Conceptual eroded sandstone canyon","eroded_sandstone_canyon","eroded sandstone canyon",SimpleNamespace(domain="geology",era="timeless"),"illustrative",root=root)
+          assert "Original MIT CPU noise" in t["media"] and "No imported textures" in t["media"]
+          print("TERRAIN_ORIGINAL_EROSION_PROVENANCE_PASS")
+          p=runtime_native_window("Traditional Chinese palace pavilion","generic_traditional_chinese_palace_pavilion","Chinese palace pavilion",SimpleNamespace(domain="architecture",era="early_modern"),"illustrative",root=root)
+          assert "Original MIT procedural roof builder" in p["media"] and "No imported photo references" in p["media"]
+          print("PAVILION_ORIGINAL_ROOF_PROVENANCE_PASS")
+          h=runtime_native_window("Fictional mountain ring architecture","fictional_mountain_ring_architecture","mountain ring architecture",SimpleNamespace(domain="architecture",era="future"),"illustrative",root=root)
+          assert "Original licensed ring architectural geometry" in h["media"] and "no imported terrain" in h["media"]
+          print("HALO_ORIGINAL_RING_PROVENANCE_PASS")
+          n=runtime_native_window("Fictional futuristic neon city street","fictional_futuristic_neon_city_street","futuristic neon city street",SimpleNamespace(domain="technology",era="future"),"illustrative",root=root)
+          assert "Original MIT source procedural building massing" in n["media"] and "no imported models" in n["media"]
+          assert candidate_window("Fictional futuristic neon city street","fictional_futuristic_neon_city_street","futuristic neon city street",SimpleNamespace(domain="history",era="ancient"),"illustrative") is None
+          print("NEON_ORIGINAL_CITY_PROVENANCE_AND_ERA_PASS")
+          c=runtime_native_window("Fictional tropical green coastal cliffs","fictional_tropical_green_coastal_cliffs","tropical green coastal cliffs",SimpleNamespace(domain="nature",era="timeless"),"illustrative",root=root)
+          assert "Original MIT Napali coastSDF" in c["media"] and "No imported elevation" in c["media"]
+          print("NAPALI_ORIGINAL_COAST_SDF_PROVENANCE_PASS")
+          print("TWENTY_NINE_NEW_SOURCE_BUNDLES_VERIFIED=29")
+          print("THIRTY_SIX_REGISTERED_SOURCE_SCENES_VERIFIED=36")
+          print("NEW_CUE_GUARDS_PASS=139")
+          astro=[("Oumuamua","sun","Sun","ms50-original-astro-sun-exact"),("BLC1","proxima_centauri","Proxima Centauri","ms50-original-astro-proxima-centauri-exact"),("Oumuamua","solar_system","Solar system","ms50-original-astro-solar-system-exact"),("Black Hole Image","distant_galaxy","distant galaxy","ms50-original-astro-distant-galaxy-exact")]
+          for title,sub,spoken,id in astro:
+              i=SimpleNamespace(domain="space",era="timeless")
+              row=next(x for x in WINDOWS if x["id"]==id)
+              assert verified_native_source(row,root)
+              for a in ("observed","illustrative"):
+                  x=runtime_native_window(title,sub,spoken,i,a,root=root)
+                  assert x and x["id"]==id and x["source_license"]=="Original private project code" and "not observation" in x["media"],(sub,a)
+              assert candidate_window(title,sub,spoken,i,"negated") is None
+              assert candidate_window(title,"unrelated_subject",spoken,i,"illustrative") is None
+              assert candidate_window("Ancient Egypt",sub,spoken,i,"illustrative") is None
+              assert candidate_window(title,sub,"actual photograph "+spoken,i,"illustrative") is None
+          print("ORIGINAL_ASTRONOMY_VIEW_SOURCES_VERIFIED=4")
+          print("ORIGINAL_ASTRONOMY_CUE_GUARDS_PASS=24")
+          i=SimpleNamespace(domain="architecture",era="contemporary")
+          title="Generic modern roadside gas station";sub="generic_modern_roadside_gas_station";spoken="roadside gas station"
+          row=next(x for x in WINDOWS if x["id"]=="ms50-original-roadside-station-exact")
+          assert verified_native_source(row,root)
+          s=runtime_native_window(title,sub,spoken,i,"illustrative",root=root)
+          assert s and s["id"]==row["id"] and s["source_license"]=="Original private project code" and "No source from unlicensed gas-station-highway" in s["media"]
+          assert candidate_window(title,sub,spoken,i,"observed") is None
+          assert candidate_window(title,"unrelated_subject",spoken,i,"illustrative") is None
+          assert candidate_window(title,sub,"actual photograph "+spoken,i,"illustrative") is None
+          print("ORIGINAL_STATION_INDEPENDENT_SOURCE_VERIFIED=1")
+          print("ORIGINAL_STATION_CUE_GUARDS_PASS=4")
+          explore=[("Voyager 1","voyager_spacecraft","Voyager spacecraft","ms50-original-explore-voyager-exact"),("Voyager 1","data_transmission","radio data transmission","ms50-original-explore-signal-exact"),("Voyager 1","titan_moon","Titan","ms50-original-explore-titan-exact"),("Voyager 1","atmospheric_chemistry","nitrogen and methane atmosphere","ms50-original-explore-titan-chemistry-exact"),("Io","rocky_moon","Io rocky moon","ms50-original-explore-io-exact"),("Io","volcanic_plume","volcanic plume","ms50-original-explore-io-plume-exact"),("Io","planetary_deformation","tidal deformation","ms50-original-explore-io-tides-exact")]
+          for title,sub,spoken,id in explore:
+              i=SimpleNamespace(domain="space",era="timeless")
+              row=next(x for x in WINDOWS if x["id"]==id)
+              assert verified_native_source(row,root)
+              for a in ("observed","illustrative"):
+                  x=runtime_native_window(title,sub,spoken,i,a,root=root)
+                  assert x and x["id"]==id and x["source_license"]=="Original private project code" and "not measured data or photos" in x["media"],(sub,a)
+              assert candidate_window(title,sub,spoken,i,"negated") is None
+              assert candidate_window(title,"unrelated_subject",spoken,i,"illustrative") is None
+              assert candidate_window("Ancient Egypt",sub,spoken,i,"illustrative") is None
+              assert candidate_window(title,sub,"actual photograph "+spoken,i,"illustrative") is None
+          print("ORIGINAL_EXPLORATION_VIEW_SOURCES_VERIFIED=7")
+          print("ORIGINAL_EXPLORATION_CUE_GUARDS_PASS=42")
+          thermo=[("Heat Death","heat_death","heat death","ms50-original-thermo-heat-death-exact","hypothesis"),("Heat Death","cosmic_expansion","cosmic expansion","ms50-original-thermo-cosmic-expansion-exact","hypothesis"),("Heat Death","energy_gradient","energy gradient","ms50-original-thermo-energy-gradient-exact","hypothesis"),("Heat Death","thermal_equilibrium","thermal equilibrium","ms50-original-thermo-thermal-equilibrium-exact","illustrative"),("Heat Death","energy_dispersion","energy dispersion","ms50-original-thermo-energy-dispersion-exact","hypothesis"),("Heat Death","residual_energy","residual energy","ms50-original-thermo-residual-energy-exact","hypothesis"),("Heat Death","dying_star","dying star","ms50-original-thermo-dying-star-exact","hypothesis"),("Heat Death","nebula","nebula","ms50-original-thermo-nebula-exact","hypothesis")]
+          for title,sub,spoken,id,a in thermo:
+              i=SimpleNamespace(domain="space",era="timeless")
+              row=next(x for x in WINDOWS if x["id"]==id)
+              assert verified_native_source(row,root)
+              x=runtime_native_window(title,sub,spoken,i,a,root=root)
+              assert x and x["id"]==id and x["source_license"]=="Original private project code" and "hypothetical models are not observations" in x["media"],(sub,a)
+              assert candidate_window(title,sub,spoken,i,"negated") is None
+              assert candidate_window(title,"unrelated_subject",spoken,i,"hypothesis") is None
+              assert candidate_window("Ancient Egypt",sub,spoken,i,"illustrative") is None
+              assert candidate_window(title,sub,"actual photograph "+spoken,i,"illustrative") is None
+              assert candidate_window(title,sub,spoken,SimpleNamespace(domain="history",era="ancient"),"hypothesis") is None
+          i=SimpleNamespace(domain="space",era="timeless")
+          assert candidate_window("Heat Death","heat_death","heat death",i,"observed") is None
+          assert candidate_window("Heat Death","residual_energy","residual energy",i,"observed") is None
+          assert candidate_window("Heat Death","thermal_equilibrium","thermal equilibrium",i,"hypothesis") is None
+          assert candidate_window("Voyager 1","voyager_spacecraft","voyager spacecraft",i,"hypothesis") is None
+          print("ORIGINAL_THERMO_VIEW_SOURCES_VERIFIED=8")
+          print("ORIGINAL_THERMO_CUE_GUARDS_PASS=52")
+          ud16=[["Giza pyramid complex reconstruction","giza_pyramid_complex_reconstruction","Giza pyramid complex","history","ancient","ud16-giza-pyramid-complex-exact"],["Illustrative Earth-like exoplanet","fictional_earthlike_exoplanet","Earth-like exoplanet","space","timeless","ud16-earthlike-exoplanet-exact"],["Illustrative alpine fjord landscape","illustrative_alpine_fjord_landscape","alpine fjord landscape","geography","timeless","ud16-terraforge-fjord-exact"],["Fictional liminal corridor","fictional_liminal_corridor","liminal corridor","mystery","timeless","ud16-liminal-corridor-exact"],["Illustrative neural network firing","illustrative_neural_network_firing","neural network firing","biology","timeless","ud16-neurosim-network-exact"],["Illustrative MRI magnet cutaway","illustrative_mri_scanner_cutaway","MRI magnet cutaway","science","contemporary","ud16-mri-magnet-cutaway-exact"],["Sydney Harbour miniature reconstruction","sydney_harbour_miniature_reconstruction","Sydney Harbour miniature","geography","contemporary","ud16-sydney-harbour-miniature-exact"],["Fictional Nordic winter village","fictional_nordic_winter_village","Nordic winter village","geography","timeless","ud16-nordhavn-winter-village-exact"]]
+          for title,sub,spoken,domain,era,id in ud16:
+              i=SimpleNamespace(domain=domain,era=era)
+              row=next(x for x in WINDOWS if x["id"]==id)
+              assert verified_native_source(row,root),id
+              x=runtime_native_window(title,sub,spoken,i,"illustrative",root=root)
+              assert x and x["id"]==id and x["source_license"]=="MIT",(id,title,sub)
+              assert candidate_window(title,sub,spoken,i,"observed") is None,id
+              assert candidate_window(title,"unrelated_subject",spoken,i,"illustrative") is None,id
+              assert candidate_window(title,sub,"actual photograph "+spoken,i,"illustrative") is None,id
+              assert candidate_window(title,sub,spoken,i,"hypothesis") is None,id
+          print("UD16_LICENSED_SOURCE_SCENES_VERIFIED=8")
+          print("UD16_CUE_GUARDS_PASS=40")
+          PY
