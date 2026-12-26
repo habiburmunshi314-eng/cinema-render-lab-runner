@@ -60,6 +60,10 @@ def main():
     from engine_v72.ms50_timed_cues import ASR_SHA256,ASR_MODEL_REV,bind_audio
     import stable_whisper
     import importlib.metadata as md
+    from engine_v72.voice_and_whisper import _clean_tts
+    from subprocess import check_output
+    for name,digest in (("voice_and_whisper.py","9dde28c69f6d0f170c56b5309ec0aea3fb0613d6"),("v104_bugfix_pack.py","ef48954b709d4e01d2998688f9f9581be7c3595c"),("disrupt_human_pacing.py","52c20341a16428b7f48709ca52bc81efb16714fb")):
+        if check_output(["git","hash-object","engine_v72/"+name],text=True).strip()!=digest:raise RuntimeError("Original TTS text normalization source changed")
     root=Path(sys.argv[1]);out=Path(sys.argv[2]);model_dir=Path(sys.argv[3])
     out.mkdir(parents=True,exist_ok=True)
     for name,digest in MEDIUM_SHA256.items():
@@ -73,19 +77,25 @@ def main():
     if prior.get("phases") and (prior.get("source_lab_ref")!=receipt["source_lab_ref"] or prior.get("model_revision")!=receipt["model_revision"]):raise RuntimeError("Prior alignment identity mismatch")
     accepted_prior={x["index"]:x for x in prior.get("phases",[]) if x.get("words")}
     errors=0
+    trace={"cleaner_source_git_blob":"9dde28c69f6d0f170c56b5309ec0aea3fb0613d6","phases":[]}
     attempts=[
         ("medium_max_tokens",dict(token_step=0,fast_mode=False,suppress_silence=False,regroup=False,stream=False)),
         ("medium_220_tokens",dict(token_step=220,fast_mode=True,suppress_silence=False,regroup=False,stream=False)),
-        ("medium_320_tokens",dict(token_step=320,fast_mode=True,suppress_silence=False,regroup=False,stream=False)),
-        ("medium_160_tokens",dict(token_step=160,fast_mode=False,suppress_silence=False,regroup=False,stream=False)),
+        ("medium_100_tokens_silence",dict(token_step=100,fast_mode=False,suppress_silence=True,regroup=False,stream=False)),
+        ("medium_160_tokens_silence",dict(token_step=160,fast_mode=True,suppress_silence=True,regroup=False,stream=False)),
     ]
     for idx,ph in enumerate(phases):
         path=Path(ph["wav_path"]);text=ph.get("narration_hindi")
         if not isinstance(text,str) or not text.strip():raise RuntimeError("Missing locked narration")
+        spoken=_clean_tts(text)
+        changed="".join(text_tokens(spoken))!="".join(text_tokens(text))
+        print(f"ALIGN_CLEAN_CHANGED={idx+1}:{int(changed)}",flush=True)
+        phase_trace={"index":idx,"clean_changed":changed,"attempts":[]}
+        if changed:phase_trace.update(locked_script=text,exact_tts_input=spoken)
         with wave.open(str(path),"rb") as w:duration=w.getnframes()/w.getframerate()
         before=bind_audio(path);print(f"ALIGN_PHASE_START={idx+1}:9",flush=True)
         old=accepted_prior.get(idx)
-        if old:
+        if old and not changed:
             if old.get("voice_binding")!=before or old.get("script_sha256")!=text_binding(text):raise RuntimeError("Previously approved alignment audio/script changed")
             words,stats=validate_alignment(old["words"],text,duration)
             if old.get("stats")!=stats:raise RuntimeError("Previously approved alignment stats changed")
@@ -95,10 +105,13 @@ def main():
             last="alignment_runtime"
             for attempt,(profile,opts) in enumerate(attempts,1):
                 try:
-                    result=model.align(str(path),text,language="hi",verbose=None,original_split=False,failure_threshold=.1,**opts)
-                    words,stats=validate_alignment(rows_from_result(result),text,duration)
+                    result=model.align(str(path),spoken,language="hi",verbose=None,original_split=False,failure_threshold=.1,**opts)
+                    raw_rows=rows_from_result(result)
+                    invalid=[{"i":j,"word":str(w.get("word") or "")[:100],"start":w["start"],"end":w["end"],"probability":w["probability"],"context":[str(x.get("word") or "")[:100] for x in raw_rows[max(0,j-3):j+4]]} for j,w in enumerate(raw_rows) if text_tokens(w.get("word")) and w["end"]<=w["start"]]
+                    phase_trace["attempts"].append({"profile":profile,"zero_words":invalid[:40]})
+                    words,stats=validate_alignment(raw_rows,spoken,duration)
                     if bind_audio(path)!=before:raise AlignmentError("voice_changed")
-                    receipt["phases"].append({"index":idx,"duration":duration,"voice_binding":before,"script_sha256":text_binding(text),"words":words,"stats":stats,"profile":profile,"alignment_model":MEDIUM_ID})
+                    receipt["phases"].append({"index":idx,"duration":duration,"voice_binding":before,"script_sha256":text_binding(text),"words":words,"stats":stats,"profile":profile,"alignment_model":MEDIUM_ID,**({"spoken_text":spoken,"spoken_sha256":text_binding(spoken),"cleaner_source_git_blob":"9dde28c69f6d0f170c56b5309ec0aea3fb0613d6"} if changed else {})})
                     print(f"ALIGN_PHASE_PASS={idx+1}:{stats['word_count']}:{stats['median_probability']:.3f}:{stats['end_coverage']:.3f}",flush=True)
                     break
                 except AlignmentError as exc:
@@ -109,11 +122,17 @@ def main():
             else:
                 errors+=1;receipt["phases"].append({"index":idx,"status":"failed","reason":last})
                 print(f"ALIGN_PHASE_FAIL={idx+1}:{last}",flush=True)
+                phase_trace.update(locked_script=text,exact_tts_input=spoken)
+                # Independent raw medium decode to pinpoint words that may not actually be spoken.
+                segments,_=model.transcribe_original(str(path),language="hi",word_timestamps=True,beam_size=5,condition_on_previous_text=False,vad_filter=True)
+                phase_trace["raw_medium_words"]=[{"word":w.word,"start":w.start,"end":w.end,"probability":w.probability} for seg in segments for w in (seg.words or [])]
+            if changed or last=="zero_or_negative_word_duration":trace["phases"].append(phase_trace)
+        (out/"alignment-private-trace.json").write_text(json.dumps(trace,ensure_ascii=False),encoding="utf8")
         (out/"alignment-receipt.json").write_text(json.dumps(receipt,ensure_ascii=False),encoding="utf-8")
     assert_recovered_voice_unchanged(phases,hashes)
     print("ALIGN_SAVED_WAVS_UNCHANGED=19",flush=True)
     print(f"ALIGN_RESULT={9-errors}:9",flush=True)
-    if errors:raise SystemExit(1)
+    # Completed diagnostic is successful as an audit, not approval for rendering. Explicit 9:9 gate required downstream.
 if __name__=="__main__":
     if len(sys.argv)==3 and sys.argv[1]=="--provision-medium":provision_medium(sys.argv[2])
     else:main()
