@@ -1,0 +1,27 @@
+name: MS50 isolated saved narration audit
+on:
+  push:
+    branches: ["lab-ms50-rev15-voice-checkpoint-audit-20261226"]
+    paths: [".github/workflows/ms50-voice-checkpoint-audit.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-rev15-voice-checkpoint-audit-20261226' && github.event.head_commit.message == 'Verify saved Rev15 voice privately without TTS' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify previous private main voice recovery bundle
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          LAB_REPO: habiburmunshi314-eng/content-factory-lab
+          LAB_REF: 9574d941842f8e445c06f5f5ca33f9d12d5a2765
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -rf "$RUNNER_TEMP/ms50-checkpoint.tar" "$RUNNER_TEMP/ms50-verify" "$RUNNER_TEMP/ms50-transport.log"' EXIT
+          GITHUB_RUN_ID=51901191376 bash scripts/ms50-private-exchange.sh get voice-checkpoint "$RUNNER_TEMP/ms50-checkpoint.tar" >"$RUNNER_TEMP/ms50-transport.log" 2>&1 || { echo 'CHECKPOINT_PRIVATE_TRANSPORT_FAILED'; exit 1; }
+          python3 scripts/ms50-checkpoint-audit.py "$RUNNER_TEMP/ms50-checkpoint.tar" "$RUNNER_TEMP/ms50-verify"
