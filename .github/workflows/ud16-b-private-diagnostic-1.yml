@@ -1,0 +1,36 @@
+name: UD16 B read existing private render diagnostic
+on:
+  push:
+    branches: ["lab-ud16-b-private-diagnostic-1"]
+    paths: [".github/workflows/ud16-b-private-diagnostic-1.yml"]
+permissions:
+  contents: read
+jobs:
+  read:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-b-private-diagnostic-1' && github.event.head_commit.message == 'Read already saved private UD16 render diagnostics' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Copy existing redacted diagnostics to isolated private branch
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          LAB_REPO: habiburmunshi314-eng/content-factory-lab
+        run: |
+          set -euo pipefail
+          for spec in '43 51976112301 b83d83059832e42b89135ad01b42461b14101cf8' '53 51976193216 ecb63c7df6b19af58fe88976afa71eca44790b52'; do
+            read -r n run sha <<< "$spec"
+            branch="lab-ud16-b-$n-proof"
+            [ "$(gh api "repos/$LAB_REPO" --jq '.private')" = true ]
+            [ "$(gh api "repos/$LAB_REPO/git/ref/heads/$branch" --jq '.object.sha')" = "$sha" ]
+            GITHUB_RUN_ID="$run" LAB_REF="$sha" bash scripts/ms50-private-exchange.sh get "ud16-b-$n-wrapper-log" "$RUNNER_TEMP/diagnostic.txt"
+            python3 - "$RUNNER_TEMP/diagnostic.txt" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import sys,json,base64
+          from pathlib import Path
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Copy existing redacted private wrapper diagnostic","branch":sys.argv[3],"content":base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}))
+          PY
+            gh api -X PUT "repos/$LAB_REPO/contents/diagnostics/ud16-b-$n-failure-1.txt" --input "$RUNNER_TEMP/payload.json" >/dev/null
+          done
+          echo DIAGNOSTIC_PRIVATE_COPY_DONE
