@@ -10,10 +10,10 @@ concurrency:
   cancel-in-progress: false
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: 'b00b87c85627b7ca711d569576b3bee683872704'
+  LAB_REF: '85891795dd4f1e4a367d1f07fe144a83289cb049'
 jobs:
   proof:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-d-58-proof-run' && github.event.head_commit.message == 'Verify Vesper five frames with upstream linear fog convention' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-d-58-proof-run' && github.event.head_commit.message == 'Verify Vesper corrected street-facing camera five frames' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -130,7 +130,7 @@ jobs:
           from pathlib import Path
           Path(sys.argv[2]).write_text(json.dumps({"message":"Save private actual five-frame UD16 Vesper flood proof","branch":sys.argv[3],"content":base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}))
           PY
-              gh api -X PUT "repos/$repo/contents/diagnostics/vesper-flood-lab-proof.$ext" --input "$RUNNER_TEMP/payload.json" >/dev/null
+              gh api -X PUT "repos/$repo/contents/diagnostics/vesper-street-lab-proof.$ext" --input "$RUNNER_TEMP/payload.json" >/dev/null
             done
             bash runner_tools/scripts/ms50-private-exchange.sh put vesper-motion "$RUNNER_TEMP/vesper-proof.mp4"
             echo UD16D_VESPER_LAB_PROOF_PRIVATE_SAVED
