@@ -1,10 +1,10 @@
-name: MS50 Rev14.8 evidence-grounded opening 7-case private test
-run-name: "Rev14.8 evidence-grounded opening 7-case private test #${{ github.run_number }}"
+name: MS50 Rev14.9 natural narration seven-case private test
+run-name: "Rev14.9 natural narration seven-case private test #${{ github.run_number }}"
 
 on:
   push:
-    branches: ["lab-ms50-rev148-bookend-retry-20261226"]
-    paths: [".github/requests/ms50-rev148-full-test.json"]
+    branches: ["lab-ms50-rev149-natural-retry-20261226"]
+    paths: [".github/requests/ms50-rev149-full-test.json"]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
 
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: 'dd0cc959df98a3e1f051cfce5dd58b8f360f2341'
+  LAB_REF: '8a713621ef0fb92d721642889dcf178191a289dc'
   V13_MULTISTYLE_50: '1'
   MS50_STRICT_3D: '1'
   MS50_TIMED_SHOTS: '1'
@@ -26,6 +26,7 @@ env:
   MS50_CUE_DEPTH_FALLBACK: '1'
   MS50_VOICE_ONLY: '1'
   MS50_FOREGROUND_CUTOUT: '0'
+  MS50_NATURAL_NARRATION: '1'
   MS50_TARGET_CASES: '7'
   MS50_TARGET_MIN_SECONDS: '420'
   MS50_TARGET_MAX_SECONDS: '480'
@@ -34,7 +35,7 @@ env:
 
 jobs:
   prep_master_blind85:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-rev148-bookend-retry-20261226' && github.event_name == 'push' && github.event.head_commit.message == 'Start Rev14.8 grounded-bookend private seven-case pilot' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-rev149-natural-retry-20261226' && github.event_name == 'push' && github.event.head_commit.message == 'Start Rev14.9 natural narration private seven-case pilot' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -91,6 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           rc=0
+          export MS50_VOICE_CHECKPOINT_DIR="$RUNNER_TEMP/ms50-voice-checkpoint"
           export MS50_ASR_MODEL_DIR="$RUNNER_TEMP/ms50-asr"
           export MS50_DEPTH_MODEL_PATH="$RUNNER_TEMP/ms50-depth/model.onnx"
           (
@@ -122,6 +124,21 @@ jobs:
               fi
             fi
           done
+
+      - name: Save checked voice and exact script recovery bundle privately
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -f "$RUNNER_TEMP/ms50-voice-checkpoint/voice_checkpoint.json" ]; then
+            tar -C "$RUNNER_TEMP/ms50-voice-checkpoint" -cf "$RUNNER_TEMP/ms50-voice-checkpoint.tar" .
+            bash runner_tools/scripts/ms50-private-exchange.sh put voice-checkpoint "$RUNNER_TEMP/ms50-voice-checkpoint.tar"
+            echo "Verified voice recovery checkpoint stored privately."
+          else
+            echo "Voice review was not completed; no recovery checkpoint."
+          fi
+
 
   render_shard_8x:
     needs: prep_master_blind85
