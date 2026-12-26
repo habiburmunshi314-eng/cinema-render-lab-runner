@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: '2f92ca37059d9035015b37e4dc63c3201d12a350'
+  LAB_REF: '1ddb6bf18f8289fb375e9e71413d809b8df56fea'
 jobs:
   proof:
     if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-weather-dec27-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify independent original storm and lighthouse visuals in five silent frames each' }}
