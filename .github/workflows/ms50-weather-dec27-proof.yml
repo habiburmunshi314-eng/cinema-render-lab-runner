@@ -1,0 +1,69 @@
+name: Original weather five frame proof
+on:
+  push:
+    branches: ["lab-ms50-weather-dec27-proof"]
+    paths: [".github/workflows/ms50-weather-dec27-proof.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: '2f92ca37059d9035015b37e4dc63c3201d12a350'
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-weather-dec27-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify independent original storm and lighthouse visuals in five silent frames each' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned silent preview
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/weather"/{demo,_case_assets,proof}
+          cp private_lab/style_engine_50/styles/ms50-original-weather-storm/demo/{scene.js,index.html,LICENSE,provenance.json} "$RUNNER_TEMP/weather/demo/"
+          cp private_lab/diagnostics/weather-fixtures/*.json "$RUNNER_TEMP/weather/_case_assets/"
+          cp private_lab/diagnostics/weather-five-frame-proof.py "$RUNNER_TEMP/weather/test.py"
+          cd "$RUNNER_TEMP/weather"
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund three@0.170.0 >"$RUNNER_TEMP/weather-deps.log" 2>&1
+          pip install -q playwright Pillow >>"$RUNNER_TEMP/weather-deps.log" 2>&1
+          CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROME_PATH"
+          echo "CHROME_PATH=$CHROME_PATH" >>"$GITHUB_ENV"
+      - name: Render five actual frames per subject
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/weather"
+          python test.py >"$RUNNER_TEMP/weather-proof.log" 2>&1
+          python - <<'PY'
+          import json
+          x=json.load(open("proof/result.json"))
+          for k,v in x.items():
+              assert v["frames"]==5 and v["size"]==[1920,1080] and v["fps"]==30 and not v["errors"]
+              print("WEATHER_RENDER_OK="+k+":"+str(v["seconds"])+":"+str(v["mean_pixel_motion"]))
+          PY
+      - name: Transfer evidence to private proof branch
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          [ "$(gh repo view "$LAB_REPO" --json isPrivate --jq .isPrivate)" = true ]
+          branch="lab-ms50-weather-proof-$GITHUB_RUN_ID"
+          gh api --method POST "repos/$LAB_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$LAB_REF" >/dev/null
+          cd "$RUNNER_TEMP/weather/proof"
+          for file in result.json contact.jpg; do
+            gh api --method PUT "repos/$LAB_REPO/contents/diagnostics/weather-proof/$file" -f message="Private silent five-frame proof" -f branch="$branch" -f content="$(base64 -w0 "$file")" >/dev/null
+          done
+          echo "WEATHER_PRIVATE_PROOF_TRANSFERRED=1"
