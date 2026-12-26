@@ -106,29 +106,64 @@ def main():
             print(f"ALIGN_PHASE_REUSED={idx+1}:{stats['word_count']}",flush=True)
         else:
             last="alignment_runtime"
-            # Decode overlapping short chunks independently, whether global alignment passes or not.
+            # Sentence boundaries measured independently in overlapping acoustic chunks.
             from faster_whisper.audio import decode_audio
-            import numpy as np
+            from difflib import SequenceMatcher
             audio=decode_audio(str(path),sampling_rate=16000)
-            phase_trace["locked_script"]=text
-            phase_trace["exact_tts_input"]=spoken
-            phase_trace["independent_chunks"]=[]
-            for a,b in [(0.,12.),(10.,22.),(20.,32.),(30.,42.),(40.,duration)]:
-                clip=audio[round(a*16000):round(b*16000)]
-                if len(clip)<1600:continue
-                segments,_=model.transcribe_original(clip,language="hi",word_timestamps=True,beam_size=5,condition_on_previous_text=False,vad_filter=False)
-                raw=[{"word":w.word,"start":round(a+w.start,3),"end":round(a+w.end,3),"probability":w.probability} for seg in segments for w in (seg.words or [])]
-                slices=[]
-                for n in range(0,len(clip),16000):
-                    x=clip[n:n+16000].astype(float)
-                    slices.append(round(float(np.sqrt(np.mean(x*x))),6))
-                phase_trace["independent_chunks"].append({"start":a,"end":b,"rms_per_second":slices,"words":raw})
-                print(f"ALIGN_PHASE_CHUNK={idx+1}:{round(a)}:{round(b)}:{len(raw)}",flush=True)
-            # Preserve exact approved rows for all other phases; this is a diagnostic, not timing approval.
-            errors+=1
-            receipt["phases"].append({"index":idx,"status":"failed","reason":"independent_chunk_diagnostic"})
+            parts=[x.strip()+"।" for x in spoken.split("।") if x.strip()]
+            if idx!=1 or len(parts)!=9 or not alias_used:raise AlignmentError("unexpected_unresolved_phase")
+            segments_text=[" ".join(parts[:2]),*parts[2:7]," ".join(parts[7:])]
+            cuts=[0.,9.45,17.44,23.68,29.58,36.42,43.46,duration]
+            # Wide raw overlap confirmed these actual phrase boundaries. Each candidate gets a narrow acoustic margin.
+            if len(segments_text)!=7 or abs(duration-50.6577324263)>.025:raise AlignmentError("unexpected_audio_duration")
+            acoustic_segments=[]; stitched=[]; alias_receipt=None
+            def ratio(a,b):return SequenceMatcher(None,"".join(text_tokens(a)),"".join(text_tokens(b))).ratio()
+            try:
+                for k,locked_segment in enumerate(segments_text):
+                    align_text=("अमेलिया एयरहार्ट"+locked_segment[len("Amelia Earhart"):]) if k==0 else locked_segment
+                    good=None;attempt_log=[]
+                    for margin in (.13,.22,.04):
+                        a=max(0.,cuts[k]-margin); b=min(duration,cuts[k+1]+margin)
+                        ia,ib=round(a*16000),round(b*16000);a=ia/16000;b=ib/16000
+                        clip=audio[ia:ib]
+                        # Independent native decode of the same unchanged actual audio slice.
+                        raw_segments,_=model.transcribe_original(clip,language="hi",word_timestamps=True,beam_size=5,condition_on_previous_text=False,vad_filter=False)
+                        raw=[{"word":w.word,"start":w.start,"end":w.end,"probability":w.probability} for seg in raw_segments for w in (seg.words or []) if text_tokens(w.word) and w.end>w.start and w.probability>=.4 and w.end-w.start<=2.5]
+                        for profile,opts in attempts[:3]:
+                            try:
+                                result=model.align(clip,align_text,language="hi",verbose=None,original_split=False,failure_threshold=.1,**opts)
+                                words,stats=validate_alignment(rows_from_result(result),align_text,len(clip)/16000)
+                                # Require independent speech and temporal support for multiple meaningful expected words.
+                                matches=sum(any(ratio(r["word"],v["word"])>=.68 and abs(r["start"]-v["start"])<=.85 for r in raw) for v in words)
+                                if matches<max(4,math.ceil(len(words)*.45)):raise AlignmentError("segment_independent_acoustic_mismatch")
+                                measured=[{**v,"start":v["start"]+a,"end":v["end"]+a} for v in words]
+                                if stitched and (measured[0]["start"]+.02<stitched[-1]["start"] or measured[0]["end"]+.05<stitched[-1]["end"] or measured[0]["start"]<stitched[-1]["end"]-.25):raise AlignmentError("segment_boundary_overlap")
+                                if k==0:
+                                    if text_tokens(words[0]["word"])!=text_tokens("अमेलिया") or text_tokens(words[1]["word"])!=text_tokens("एयरहार्ट"):raise AlignmentError("alias_tokenization")
+                                    if len(raw)<2 or min(raw[0]["probability"],raw[1]["probability"])<.45 or ratio(raw[0]["word"],"अमेलिया")<.55 or ratio(raw[1]["word"],"एयरहार्ट")<.45 or abs(raw[0]["start"]-words[0]["start"])>.55 or abs(raw[1]["end"]-words[1]["end"])>.65:raise AlignmentError("alias_independent_prefix")
+                                    alias_receipt={"original":"Amelia Earhart","phonetic":"अमेलिया एयरहार्ट","indices":[0,1],"acoustic_words":[dict(measured[0]),dict(measured[1])],"independent_prefix":raw[:2]}
+                                    measured[0]["word"]="Amelia";measured[1]["word"]="Earhart।"
+                                good={"index":k,"start":a,"end":b,"profile":profile,"locked_sha256":text_binding(locked_segment),"word_count":len(measured),"matching":matches,"independent":[{**r,"start":r["start"]+a,"end":r["end"]+a} for r in raw],"words":measured}
+                                break
+                            except AlignmentError as exc:
+                                attempt_log.append({"margin":margin,"profile":profile,"reason":str(exc)})
+                            except Exception as exc:
+                                attempt_log.append({"margin":margin,"profile":profile,"reason":type(exc).__name__})
+                        if good:break
+                    phase_trace.setdefault("segment_attempts",[]).append({"index":k,"attempts":attempt_log})
+                    if not good:
+                        raise AlignmentError("segment_"+str(k+1)+"_unresolved")
+                    acoustic_segments.append(good);stitched.extend(good["words"])
+                    phase_trace["measured_segments"]=acoustic_segments
+                    print(f"ALIGN_SEGMENT_PASS={k+1}:{good['word_count']}:{good['matching']}",flush=True)
+                words,stats=validate_alignment(stitched,spoken,duration)
+                if bind_audio(path)!=before:raise AlignmentError("voice_changed")
+                receipt["phases"].append({"index":idx,"duration":duration,"voice_binding":before,"script_sha256":text_binding(text),"words":words,"stats":stats,"profile":"medium_measured_sentence_chunks","alignment_model":MEDIUM_ID,"phonetic_alias_proof":alias_receipt,"segmented_acoustic_proof":acoustic_segments})
+                print(f"ALIGN_PHASE_PASS={idx+1}:{stats['word_count']}:{stats['median_probability']:.3f}:{stats['end_coverage']:.3f}",flush=True)
+            except AlignmentError as exc:
+                errors+=1;receipt["phases"].append({"index":idx,"status":"failed","reason":str(exc)})
+                phase_trace["error"]=str(exc);print(f"ALIGN_PHASE_FAIL={idx+1}:{str(exc)}",flush=True)
             trace["phases"].append(phase_trace)
-            print(f"ALIGN_PHASE_FAIL={idx+1}:independent_chunk_diagnostic",flush=True)
         (out/"alignment-private-trace.json").write_text(json.dumps(trace,ensure_ascii=False),encoding="utf8")
         (out/"alignment-receipt.json").write_text(json.dumps(receipt,ensure_ascii=False),encoding="utf-8")
     assert_recovered_voice_unchanged(phases,hashes)
