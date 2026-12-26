@@ -8,7 +8,7 @@ permissions:
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
   LAB_REF: '06a5149284117f272f4383f5d3ef4f7c382e3e9d'
-  MS50_VOICE_ONLY: '1'
+  V13_MULTISTYLE_50: '1'
 jobs:
   fixture:
     if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-weather-dec27-integration-check' && github.event_name == 'push' && github.event.head_commit.message == 'Verify integrated isolated original weather renderer and offline regressions' }}
@@ -32,6 +32,9 @@ jobs:
         working-directory: private_lab
         run: |
           set -euo pipefail
+          sudo apt-get update -qq >"$RUNNER_TEMP/weather-apt.log" 2>&1
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >>"$RUNNER_TEMP/weather-apt.log" 2>&1
+          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh >>"$RUNNER_TEMP/weather-apt.log" 2>&1 || true; fi
           python3 -m pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy >"$RUNNER_TEMP/weather-integrated-deps.log" 2>&1
           python3 -B -m unittest discover -s tests -v >"$RUNNER_TEMP/weather-regressions.log" 2>&1 || { echo WEATHER_REGRESSION_FAILED; grep -E '^(FAIL|ERROR):|^Ran |^FAILED' "$RUNNER_TEMP/weather-regressions.log" | tail -20; exit 1; }
           grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/weather-regressions.log"
