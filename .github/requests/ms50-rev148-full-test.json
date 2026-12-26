@@ -1,0 +1,10 @@
+{
+  "lab_ref": "dd0cc959df98a3e1f051cfce5dd58b8f360f2341",
+  "topic": "Scientific and aviation mysteries: Amelia Earhart, BLC1, Oumuamua, Black Hole Accretion Disks, Voyager 1 Saturn Flyby, Jupiter and Io, Heat Death",
+  "max_cases": 7,
+  "min_seconds": 420,
+  "max_seconds": 480,
+  "private_output": true,
+  "prior_run": 51845864641,
+  "reason": "Exact private diagnostic: unsupported introductory visual/detail, spoiler, factual-detail rejection. Anchor bound to retained case evidence; 145 regression checks twice, independent reviewer unchanged."
+}
