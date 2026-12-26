@@ -1,0 +1,246 @@
+name: MS50 corrected pilot prep only
+run-name: "Corrected pilot prep only #${{ github.run_number }}"
+
+on:
+  push:
+    branches: ["lab-ms50-corrected-prep-fixtures-fixed"]
+    paths: [".github/workflows/ms50-corrected-prep-fixtures-fixed.yml"]
+
+permissions:
+  contents: read
+concurrency:
+  group: ms50-secure-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: 'd56ccc2bc7e2896026607d0f8506c9f03e760741'
+  MS50_CORRECTED_VOICE_REF: 'd8225e1ce00d27b2eac67d1e6b726b973f461545'
+  V13_MULTISTYLE_50: '1'
+  MS50_STRICT_3D: '1'
+  MS50_TIMED_SHOTS: '1'
+  MS50_TOPIC_BOOKENDS: '1'
+  MS50_COMPACT_LEVELS: '1'
+  MS50_SHORT_LEVEL_HOOKS: '1'
+  MS50_SHORT_ICEBERG_BRIDGE: '1'
+  MS50_HOOK_3D: '1'
+  MS50_CUE_DEPTH_FALLBACK: '1'
+  MS50_VOICE_ONLY: '1'
+  MS50_FOREGROUND_CUTOUT: '0'
+  MS50_NATURAL_NARRATION: '1'
+  MS50_EVIDENCE_CARDS: '1'
+  MS50_EVIDENCE_REVIEW_BUDGET: '18'
+  MS50_EVIDENCE_SEARCH_BUDGET: '36'
+  MS50_TARGET_CASES: '7'
+  MS50_TARGET_MIN_SECONDS: '420'
+  MS50_TARGET_MAX_SECONDS: '480'
+  MS50_ASR_LANGUAGE: 'hi'
+  MS50_ALIGNMENT_RECEIPT_REQUIRED: '1'
+  MS50_CUE_RECEIPT_REQUIRED: '1'
+  MS50_FULL_BOOKEND_CUES: '1'
+  MS50_DEPTH_CONTINUATION_REUSE: '1'
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  prep_master_blind85:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-corrected-prep-fixtures-fixed' && github.event_name == 'push' && github.event.head_commit.message == 'Recheck all offline regressions then prepare corrected pilot with saved voice only' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout public transport only
+        uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - name: Validate pinned dispatch
+        env:
+          CASE_TOPIC: 'Previously approved private checkpoint'
+          MAX_CASES: '7'
+        run: |
+          set -euo pipefail
+          [[ "$LAB_REF" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$MAX_CASES" =~ ^([0-9]|1[0-9]|2[0-5])$ ]]
+          [[ -n "$CASE_TOPIC" && ${#CASE_TOPIC} -le 2048 ]]
+      - name: Create verified private staging release
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh create
+      - name: Retrieve and verify all 19 corrected checkpoint WAVs
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          LAB_REPO: habiburmunshi314-eng/content-factory-lab
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_RUN_ID=51930845267 LAB_REF=d8225e1ce00d27b2eac67d1e6b726b973f461545 bash runner_tools/scripts/ms50-private-exchange.sh get voice-checkpoint "$RUNNER_TEMP/ms50-resume.tar" >"$RUNNER_TEMP/ms50-resume-transport.log" 2>&1 || { echo 'CORRECTED_CHECKPOINT_TRANSPORT_FAILED'; exit 1; }
+          python3 - "$RUNNER_TEMP/ms50-resume.tar" "$RUNNER_TEMP/ms50-resume-voice" "$MS50_CORRECTED_VOICE_REF" <<'PY2'
+          import sys,tarfile,re,hashlib,json,shutil
+          from pathlib import Path
+          src,root=Path(sys.argv[1]),Path(sys.argv[2]);root.mkdir()
+          seen=set()
+          with tarfile.open(src,"r:*") as t:
+              for m in t.getmembers():
+                  rel=m.name.removeprefix("./")
+                  if m.isdir() and rel in ("",".","audio"):continue
+                  if not m.isfile() or rel in seen or not (rel=="voice_checkpoint.json" or re.fullmatch(r"audio/[0-9]{2}-(wav_path|level_callout_wav|level_room_wav)\.wav",rel)) or not 0<m.size<=100_000_000:raise SystemExit("CORRECTED_ARCHIVE_INVALID")
+                  seen.add(rel);dest=root/rel;dest.parent.mkdir(parents=True,exist_ok=True)
+                  with t.extractfile(m) as f,dest.open("xb") as o:shutil.copyfileobj(f,o)
+          x=json.loads((root/"voice_checkpoint.json").read_text());files=x.get("files",{})
+          if x.get("lab_ref")!=sys.argv[3] or x.get("stage")!="complete" or x.get("voice")!="Sadachbia" or x.get("version")!=1 or len(x.get("phases",[]))!=9 or len(files)!=19 or seen!=set(files)|{"voice_checkpoint.json"}:raise SystemExit("CORRECTED_CHECKPOINT_IDENTITY_INVALID")
+          for name,r in files.items():
+              p=root/name
+              with p.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
+              if digest!=r["sha256"] or p.stat().st_size!=r["bytes"]:raise SystemExit("CORRECTED_CHECKPOINT_HASH_INVALID")
+          print("CORRECTED_CHECKPOINT_VERIFIED=9:19")
+          PY2
+          rm -f "$RUNNER_TEMP/ms50-resume.tar" "$RUNNER_TEMP/ms50-resume-transport.log"
+      - name: Ephemeral checkout of pinned private Lab
+        uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve verified nine-phase alignment receipt privately
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_RUN_ID=51930845267 LAB_REF=d8225e1ce00d27b2eac67d1e6b726b973f461545 bash runner_tools/scripts/ms50-private-exchange.sh get alignment-receipt "$RUNNER_TEMP/ms50-alignment-receipt.json"
+          GITHUB_RUN_ID=51930845267 LAB_REF=d8225e1ce00d27b2eac67d1e6b726b973f461545 bash runner_tools/scripts/ms50-private-exchange.sh get assembly-proof "$RUNNER_TEMP/ms50-assembly-proof.json"
+          python3 - "$RUNNER_TEMP/ms50-alignment-receipt.json" "$RUNNER_TEMP/ms50-assembly-proof.json" "$MS50_CORRECTED_VOICE_REF" <<'PY2'
+          import json,sys
+          from pathlib import Path
+          a,b=map(lambda p:json.loads(Path(p).read_text()),sys.argv[1:3])
+          assert a["source_lab_ref"]==sys.argv[3] and len(a["phases"])==len(b)==9
+          for i,(x,y) in enumerate(zip(a["phases"],b)):
+              assert x["index"]==y["index"]==i and x["profile"]=="verified_selective_splice_mixed_acoustic" and x["voice_binding"]==y["new_voice_binding"] and x["patch_acoustic_proof"]["old_voice_binding"]==y["old_voice_binding"] and x["patch_acoustic_proof"]["pieces"]==y["pieces"]
+          print("CORRECTED_ASSEMBLY_PROOF_VERIFIED=9")
+          PY2
+      - name: Retrieve independently approved corrected cues
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_RUN_ID=51936770852 LAB_REF=1bfa8e0d998e89257730a6556409254ec6eb673d bash runner_tools/scripts/ms50-private-exchange.sh get cue-receipt "$RUNNER_TEMP/ms50-cue-receipt.json"
+          python3 - "$RUNNER_TEMP/ms50-cue-receipt.json" 1bfa8e0d998e89257730a6556409254ec6eb673d <<'PY2'
+          import json,sys
+          from pathlib import Path
+          a=json.loads(Path(sys.argv[1]).read_text())
+          assert a["source_lab_ref"]==sys.argv[2] and len(a["phases"])==9 and all(x["index"]==i and x.get("reviewed_rows") for i,x in enumerate(a["phases"]))
+          print("CORRECTED_CUE_RECEIPT_VERIFIED=9")
+          PY2
+      - name: Install private preparation dependencies
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          (
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+            if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
+            python3 -m pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+            python3 -m py_compile matrix_v85.py
+          ) > "$RUNNER_TEMP/ms50-install.log" 2>&1
+      - name: Offline full regression before any visual generation
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          if ! python3 -B -m unittest discover -s tests -v > "$RUNNER_TEMP/ms50-regression.log" 2>&1; then
+            python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-regression.log" "$RUNNER_TEMP/ms50-regression.redacted.log"
+            echo OFFLINE_REGRESSION_FAILED; exit 1
+          fi
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/ms50-regression.log"
+      - name: Prepare corrected voice and exact cue assets only
+        working-directory: private_lab
+        env:
+          CASE_TOPIC: 'Previously approved private checkpoint'
+          V13_MAX_CASES: '7'
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
+          GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          rc=0
+          export MS50_VOICE_RESUME_DIR="$RUNNER_TEMP/ms50-resume-voice"
+          export MS50_VOICE_RESUME_REF="$MS50_CORRECTED_VOICE_REF"
+          export MS50_VOICE_RESUME_STAGE=complete
+          export MS50_ALIGNMENT_RECEIPT="$RUNNER_TEMP/ms50-alignment-receipt.json"
+          export MS50_ALIGNMENT_SOURCE_REF="$MS50_CORRECTED_VOICE_REF"
+          export MS50_CUE_RECEIPT="$RUNNER_TEMP/ms50-cue-receipt.json"
+          export MS50_CUE_SOURCE_REF=1bfa8e0d998e89257730a6556409254ec6eb673d
+          export MS50_DEPTH_MODEL_PATH="$RUNNER_TEMP/ms50-depth/model.onnx"
+          CASE_TOPIC="$(python3 - "$MS50_VOICE_RESUME_DIR/voice_checkpoint.json" <<'PY2'
+          import json,sys
+          from pathlib import Path
+          s=json.loads(Path(sys.argv[1]).read_text())["script"]
+          titles=[str(p["title"]).strip() for p in s["ms50_exact_case_plan"]]
+          assert len(titles)==7 and all(titles) and len(set(titles))==7
+          print("Scientific and aviation mysteries: "+", ".join(titles))
+          PY2
+          )"
+          test -f "$MS50_VOICE_RESUME_DIR/voice_checkpoint.json"
+          test -s "$MS50_ALIGNMENT_RECEIPT"
+          test -s "$MS50_CUE_RECEIPT"
+          python3 -m scripts.ms50_prepare_depth "$MS50_DEPTH_MODEL_PATH" > "$RUNNER_TEMP/ms50-prep.raw.log" 2>&1 || rc=$?
+          if (( rc == 0 )); then
+            python3 ../runner_tools/scripts/ms50-safe-live-progress.py "$RUNNER_TEMP/ms50-matrix.raw.log" -- python3 -u matrix_v85.py --mode prep --topic "$CASE_TOPIC" --fmt 1 --dur 8 --bundle-dir matrix_bundle || rc=$?
+            cat "$RUNNER_TEMP/ms50-matrix.raw.log" >> "$RUNNER_TEMP/ms50-prep.raw.log"
+          fi
+          python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-prep.raw.log" "$RUNNER_TEMP/ms50-prep.log"
+          if (( rc != 0 )); then python3 ../runner_tools/scripts/ms50-safe-stage-classifier.py "$RUNNER_TEMP/ms50-prep.log" || true; echo "Private preparation failed; no render started."; exit "$rc"; fi
+          python3 - matrix_bundle/prep_state.json "$MS50_CORRECTED_VOICE_REF" <<'PY2'
+          import json,sys
+          from pathlib import Path
+          s=json.loads(Path(sys.argv[1]).read_text());r=s["ms50_main_voice_recovery"]
+          assert r["source_lab_ref"]==sys.argv[2] and r["count"]==9 and r["aux_count"]==10 and len(r["files"])==19
+          assert len(s["phases"])==9
+          print("PREP_CORRECTED_VOICE_UNCHANGED=19")
+          PY2
+          tar -cf "$RUNNER_TEMP/ms50-prep.tar" matrix_bundle
+          echo "PREP_ONLY_READY"
+      - name: Store verified preparation privately
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh put prep "$RUNNER_TEMP/ms50-prep.tar"
+      - name: Save private safe preparation diagnostics
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          for f in install regression prep; do
+            if [ -f "$RUNNER_TEMP/ms50-$f.log" ]; then
+              python3 runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-$f.log" "$RUNNER_TEMP/ms50-$f.redacted.log"
+              bash runner_tools/scripts/ms50-private-exchange.sh put "prep-$f-log" "$RUNNER_TEMP/ms50-$f.redacted.log"
+            fi
+          done
+      - name: Preserve private failed regression diagnostic
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          if [ ! -s "$RUNNER_TEMP/ms50-regression.log" ]; then exit 0; fi
+          repo=habiburmunshi314-eng/content-factory-lab
+          branch=lab-ms50-corrected-prep-fixtures-fixed
+          [ "$(gh api "repos/$repo" --jq '.private')" = true ]
+          [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
+          python3 runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-regression.log" "$RUNNER_TEMP/fixture-regression.redacted.log"
+          python3 - "$RUNNER_TEMP/fixture-regression.redacted.log" "$RUNNER_TEMP/payload.json" "$branch" <<'PY2'
+          import json,sys,base64
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          assert p.stat().st_size<500000
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Save isolated regression diagnostic","branch":sys.argv[3],"content":base64.b64encode(p.read_bytes()).decode()}))
+          PY2
+          gh api -X PUT "repos/$repo/contents/diagnostics/fixture-regression-fixed.log" --input "$RUNNER_TEMP/payload.json" >/dev/null
