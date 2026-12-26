@@ -1,0 +1,155 @@
+name: Original waterfront skyline silent five-frame Lab proof
+on:
+  push:
+    branches: ["lab-ud30-city-after-dark-skyline-proof"]
+    paths: [".github/workflows/ud30-city-after-dark-skyline-proof.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: ms50-secure-${{ github.run_id }}
+  cancel-in-progress: false
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: '0c4a309ed16dbf1909f892e2c5a7b733ddbe27a1'
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-city-after-dark-skyline-proof' && github.event.head_commit.message == 'Verify regenerated City After Dark waterfront skyline in five native frames' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Public transport checkout
+        uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - name: Pinned private source checkout
+        uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify MIT original skyline source and adapter
+        working-directory: private_lab/style_engine_50/styles/ud30-city-after-dark-skyline/demo
+        run: |
+          set -euo pipefail
+          [ "$(git hash-object LICENSE)" = 48a2f6640b81ff8eca9ce7f6a96337692713ef5b ]
+          [ "$(git hash-object mesh.py)" = bfdb8c9fc68626490447b758269d1c32dd315cca ]
+          [ "$(git hash-object mats.py)" = 7a7d2514fa4b3db75919c7f7641826343678f8ba ]
+          [ "$(git hash-object towers_a.py)" = ed06cd566550fdf7dfcd0b71da96f35a05f33b1f ]
+          [ "$(git hash-object towers_b.py)" = 96fc0dabd94d95ded4fd0b36a0b4ac047af42286 ]
+          [ "$(git hash-object skyline.py)" = 5b9a1ad5b96561a8f97936e43650885c9ba8cdd7 ]
+          node --input-type=module --check < scene-view.js
+          echo CITY_SOURCE_LICENSE_PASS
+      - name: Install actual native renderer
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          (
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg fonts-inter fonts-jetbrains-mono fonts-dejavu-core || true
+            if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
+            npm --prefix style_engine_50 ci
+            if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+              npx --prefix style_engine_50 playwright install --with-deps chromium
+            fi
+            pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+          ) > "$RUNNER_TEMP/city-install.log" 2>&1 || { echo "CITY_INSTALL_FAILED"; tail -20 "$RUNNER_TEMP/city-install.log" | sed -E 's@https?://[^ ]+@[url-redacted]@g'; exit 1; }
+      - name: Regenerate original detailed skyline geometry
+        working-directory: private_lab/style_engine_50/styles/ud30-city-after-dark-skyline/demo
+        run: |
+          set -euo pipefail
+          python3 bake_skyline.py
+          gzip -n -6 -c skyline.bin > skyline.bin.gz
+          rm skyline.bin
+          rm -rf __pycache__
+          python3 - <<'PY'
+          from pathlib import Path
+          import json,hashlib,gzip
+          d=Path(".")
+          j=json.loads((d/"skyline.json").read_text())
+          assert j["counts"][0]>100000 and j["counts"][1]>100000 and len(gzip.open(d/"skyline.bin.gz","rb").read())==sum(j["bytes"])
+          p={"source_repo":"https://github.com/Leonxlnx/city-after-dark","source_commit":"2e8529e9489813f54111b51e16de4e72e7767909","license_blob":"48a2f6640b81ff8eca9ce7f6a96337692713ef5b","media":"Ten original licensed procedural architectural tower geometries regenerated from source, source facade profiles rendered with new WebGL shaders, original generated water reflection and moving camera. No imported models, texture assets, images, original film, music or audio. Fictional city only.","support_files_sha256":{str(f):hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(d.glob("*")) if f.is_file()}}
+          (d/"provenance.json").write_text(json.dumps(p,indent=2)+"\n")
+          print("CITY_REGENERATED_GEOMETRY_PASS")
+          PY
+      - name: Create private proof exchange
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh create
+      - name: Actual 5-frame 1080p30 silent Lab render
+        working-directory: private_lab/style_engine_50
+        run: |
+          set -euo pipefail
+          mkdir -p _case_assets
+          printf '%s' '{"caseTitle":"Fictional modern waterfront city","cueSubject":"fictional_modern_waterfront_city","cueAssertion":"illustrative","photos":[],"nativeSlot":false,"documentary":true}' > _case_assets/city-proof.json
+          export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          timeout 350 node core/render/render-video.mjs ud30-city-after-dark-skyline --fps 30 --clip-start 0 --clip-end 0.16666666666666666 --duration 0.16666666666666666 --documentary --payload /_case_assets/city-proof.json --workers 1 --out "$RUNNER_TEMP/city-proof.mp4" > "$RUNNER_TEMP/city-proof.log" 2>&1
+      - name: Independently inspect actual frames
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import sys,subprocess,json,hashlib,cv2,numpy as np
+          from pathlib import Path
+          from PIL import Image
+          r=Path(sys.argv[1]);p=r/"city-proof.mp4";info=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-of","json",str(p)]))["streams"];v=info[0]
+          assert len(info)==1 and v["codec_type"]=="video" and (v["width"],v["height"])==(1920,1080) and v["avg_frame_rate"]=="30/1" and int(v["nb_frames"])==5
+          cap=cv2.VideoCapture(str(p));frames=[]
+          while True:
+              ok,f=cap.read()
+              if not ok:break
+              frames.append(cv2.resize(f,(384,216)))
+          cap.release();assert len(frames)==5
+          motion=[float(np.mean(abs(a.astype(float)-b.astype(float)))) for a,b in zip(frames,frames[1:])]
+          assert min(float(f.std()) for f in frames)>3 and max(motion)>.12
+          im=Image.new("RGB",(384*5,216))
+          for i,f in enumerate(frames):im.paste(Image.fromarray(cv2.cvtColor(f,cv2.COLOR_BGR2RGB)),(i*384,0))
+          im.save(r/"city-proof.jpg",quality=90)
+          source=Path("style_engine_50/styles/ud30-city-after-dark-skyline/demo/index.html")
+          (r/"city-proof.json").write_text(json.dumps({"id":"ud30-city-after-dark-skyline","frames":5,"width":1920,"height":1080,"fps":30,"motion":motion,"source_canonical_sha256":hashlib.sha256(source.read_bytes().rstrip(b"\n")+b"\n").hexdigest()}))
+          print("CITY_LAB_PROOF_PASS=5:1080:30")
+          PY
+      - name: Save actual private proof only
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -s "$RUNNER_TEMP/city-proof.log" ]; then
+            python3 runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/city-proof.log" "$RUNNER_TEMP/city-proof.redacted.log"
+            bash runner_tools/scripts/ms50-private-exchange.sh put city-wrapper-log "$RUNNER_TEMP/city-proof.redacted.log"
+          fi
+          if [ -s "$RUNNER_TEMP/city-proof.json" ]; then
+            repo=habiburmunshi314-eng/content-factory-lab
+            branch=lab-ud30-city-after-dark-skyline-proof
+            [ "$(gh api "repos/$repo" --jq '.private')" = true ]
+            [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
+            (
+              cd private_lab
+              git config user.name "Lab Render Proof"
+              git config user.email "lab-render-proof@users.noreply.github.com"
+              git add -- style_engine_50/styles/ud30-city-after-dark-skyline/demo/skyline.bin.gz style_engine_50/styles/ud30-city-after-dark-skyline/demo/skyline.json style_engine_50/styles/ud30-city-after-dark-skyline/demo/provenance.json
+              git -c core.hooksPath=/dev/null commit -m "Lab only: preserve actual tested regenerated skyline geometry" >/dev/null
+              gh auth setup-git >/dev/null 2>&1
+              git -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/$branch" >/dev/null 2>&1
+              echo CITY_BUNDLE_COMMITTED
+            )
+            for ext in json jpg; do
+              python3 - "$RUNNER_TEMP/city-proof.$ext" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import sys,json,base64
+          from pathlib import Path
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Save private actual five-frame City After Dark proof","branch":sys.argv[3],"content":base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}))
+          PY
+              gh api -X PUT "repos/$repo/contents/diagnostics/city-after-dark-skyline-lab-proof.$ext" --input "$RUNNER_TEMP/payload.json" >/dev/null
+            done
+            bash runner_tools/scripts/ms50-private-exchange.sh put city-motion "$RUNNER_TEMP/city-proof.mp4"
+            echo CITY_LAB_PROOF_PRIVATE_SAVED
+          fi
