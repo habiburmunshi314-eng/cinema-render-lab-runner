@@ -1,0 +1,34 @@
+name: Retrieve exact private black hole build diagnostic
+on:
+  push:
+    branches: ["lab-ud30-blackhole-build-diagnostic"]
+    paths: [".github/workflows/ud30-blackhole-build-diagnostic.yml"]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-blackhole-build-diagnostic' && github.event.head_commit.message == 'Retrieve exact private black hole build diagnostic' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Save already-redacted diagnostic privately
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          LAB_REPO: habiburmunshi314-eng/content-factory-lab
+          LAB_REF: '2170bc623e3cd565c633da09a8f2483b677fba4b'
+        run: |
+          set -euo pipefail
+          [ "$(gh api "repos/$LAB_REPO" --jq '.private')" = true ]
+          branch=lab-ud30-blackhole-build-diagnostic
+          [ "$(gh api "repos/$LAB_REPO/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
+          out="$RUNNER_TEMP/blackhole-build.log"
+          GITHUB_RUN_ID=51951469776 bash scripts/ms50-private-exchange.sh get blackhole-build-log "$out" >/dev/null
+          python3 - "$out" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import json,sys,base64
+          from pathlib import Path
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Save redacted private black hole build diagnostic","branch":sys.argv[3],"content":base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}))
+          PY
+          gh api -X PUT "repos/$LAB_REPO/contents/diagnostics/blackhole-build.log" --input "$RUNNER_TEMP/payload.json" >/dev/null
+          echo PRIVATE_BLACKHOLE_DIAGNOSTIC_SAVED
