@@ -1,10 +1,10 @@
-name: MS50 Rev14.9 natural narration seven-case private test
-run-name: "Rev14.9 natural narration seven-case private test #${{ github.run_number }}"
+name: MS50 Rev15 evidence cards seven-case private test
+run-name: "Rev15 evidence cards seven-case private test #${{ github.run_number }}"
 
 on:
   push:
-    branches: ["lab-ms50-rev149-natural-retry-20261226"]
-    paths: [".github/requests/ms50-rev149-full-test.json"]
+    branches: ["lab-ms50-rev15-evidence-retry-20261226"]
+    paths: [".github/requests/ms50-rev15-full-test.json"]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
 
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: '8a713621ef0fb92d721642889dcf178191a289dc'
+  LAB_REF: '9574d941842f8e445c06f5f5ca33f9d12d5a2765'
   V13_MULTISTYLE_50: '1'
   MS50_STRICT_3D: '1'
   MS50_TIMED_SHOTS: '1'
@@ -27,6 +27,9 @@ env:
   MS50_VOICE_ONLY: '1'
   MS50_FOREGROUND_CUTOUT: '0'
   MS50_NATURAL_NARRATION: '1'
+  MS50_EVIDENCE_CARDS: '1'
+  MS50_EVIDENCE_REVIEW_BUDGET: '18'
+  MS50_EVIDENCE_SEARCH_BUDGET: '36'
   MS50_TARGET_CASES: '7'
   MS50_TARGET_MIN_SECONDS: '420'
   MS50_TARGET_MAX_SECONDS: '480'
@@ -35,7 +38,7 @@ env:
 
 jobs:
   prep_master_blind85:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-rev149-natural-retry-20261226' && github.event_name == 'push' && github.event.head_commit.message == 'Start Rev14.9 natural narration private seven-case pilot' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-rev15-evidence-retry-20261226' && github.event_name == 'push' && github.event.head_commit.message == 'Start Rev15 evidence cards private seven-case pilot' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -89,17 +92,24 @@ jobs:
           GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
         run: |
           set -euo pipefail
           rc=0
           export MS50_VOICE_CHECKPOINT_DIR="$RUNNER_TEMP/ms50-voice-checkpoint"
           export MS50_ASR_MODEL_DIR="$RUNNER_TEMP/ms50-asr"
           export MS50_DEPTH_MODEL_PATH="$RUNNER_TEMP/ms50-depth/model.onnx"
-          (
-            python3 -m scripts.ms50_prepare_local_asr "$MS50_ASR_MODEL_DIR" &&
-            python3 -m scripts.ms50_prepare_depth "$MS50_DEPTH_MODEL_PATH" &&
-            python3 matrix_v85.py --mode prep --topic "$CASE_TOPIC" --fmt 1 --dur 8 --bundle-dir matrix_bundle
-          ) > "$RUNNER_TEMP/ms50-prep.raw.log" 2>&1 || rc=$?
+          echo "Preparing pinned offline word-alignment model"
+          python3 -m scripts.ms50_prepare_local_asr "$MS50_ASR_MODEL_DIR" > "$RUNNER_TEMP/ms50-prep.raw.log" 2>&1 || rc=$?
+          if (( rc == 0 )); then
+            echo "Preparing pinned depth model"
+            python3 -m scripts.ms50_prepare_depth "$MS50_DEPTH_MODEL_PATH" >> "$RUNNER_TEMP/ms50-prep.raw.log" 2>&1 || rc=$?
+          fi
+          if (( rc == 0 )); then
+            echo "Starting private script, voice and visual preparation"
+            python3 ../runner_tools/scripts/ms50-safe-live-progress.py "$RUNNER_TEMP/ms50-matrix.raw.log" -- python3 -u matrix_v85.py --mode prep --topic "$CASE_TOPIC" --fmt 1 --dur 8 --bundle-dir matrix_bundle || rc=$?
+            cat "$RUNNER_TEMP/ms50-matrix.raw.log" >> "$RUNNER_TEMP/ms50-prep.raw.log"
+          fi
           python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-prep.raw.log" "$RUNNER_TEMP/ms50-prep.log"
           if (( rc != 0 )); then python3 ../runner_tools/scripts/ms50-safe-stage-classifier.py "$RUNNER_TEMP/ms50-prep.log" || true; python3 ../runner_tools/scripts/ms50-bookend-diagnostic.py "$RUNNER_TEMP/ms50-prep.log" || true; echo "Private preparation failed; inspect private diagnostics."; exit "$rc"; fi
           tar -cf "$RUNNER_TEMP/ms50-prep.tar" matrix_bundle
@@ -131,8 +141,16 @@ jobs:
           GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
         run: |
           set -euo pipefail
-          if [ -f "$RUNNER_TEMP/ms50-voice-checkpoint/voice_checkpoint.json" ]; then
-            tar -C "$RUNNER_TEMP/ms50-voice-checkpoint" -cf "$RUNNER_TEMP/ms50-voice-checkpoint.tar" .
+          checkpoint=""
+          if [ -f "$RUNNER_TEMP/ms50-voice-checkpoint/complete/voice_checkpoint.json" ]; then
+            checkpoint="$RUNNER_TEMP/ms50-voice-checkpoint/complete"
+            echo "Complete voice and callout checkpoint prepared."
+          elif [ -f "$RUNNER_TEMP/ms50-voice-checkpoint/main/voice_checkpoint.json" ]; then
+            checkpoint="$RUNNER_TEMP/ms50-voice-checkpoint/main"
+            echo "Main narration checkpoint prepared before level callouts."
+          fi
+          if [ -n "$checkpoint" ]; then
+            tar -C "$checkpoint" -cf "$RUNNER_TEMP/ms50-voice-checkpoint.tar" .
             bash runner_tools/scripts/ms50-private-exchange.sh put voice-checkpoint "$RUNNER_TEMP/ms50-voice-checkpoint.tar"
             echo "Verified voice recovery checkpoint stored privately."
           else
@@ -197,7 +215,7 @@ jobs:
           set -euo pipefail
           tar -xf "$RUNNER_TEMP/ms50-prep.tar"
           rc=0
-          python3 matrix_v85.py --mode shard --bundle-dir matrix_bundle --shard-dir "shard_out_$SHARD" --shard-idx "$SHARD" --shard-count 8 > "$RUNNER_TEMP/ms50-shard.raw.log" 2>&1 || rc=$?
+          python3 ../runner_tools/scripts/ms50-safe-live-progress.py "$RUNNER_TEMP/ms50-shard.raw.log" -- python3 -u matrix_v85.py --mode shard --bundle-dir matrix_bundle --shard-dir "shard_out_$SHARD" --shard-idx "$SHARD" --shard-count 8 || rc=$?
           python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-shard.raw.log" "$RUNNER_TEMP/ms50-shard.log"
           if (( rc != 0 )); then python3 ../runner_tools/scripts/ms50-safe-stage-classifier.py "$RUNNER_TEMP/ms50-shard.log" || true; echo "Private shard failed; inspect private diagnostics."; exit "$rc"; fi
           sha256sum "$RUNNER_TEMP/ms50-prep.tar" | cut -d ' ' -f1 > "shard_out_$SHARD/prep.sha256"
@@ -261,7 +279,7 @@ jobs:
         run: |
           set -euo pipefail
           set +e
-          bash -euo pipefail -c '
+          python3 ../runner_tools/scripts/ms50-safe-live-progress.py "$RUNNER_TEMP/ms50-merge.raw.log" -- bash -euo pipefail -c '
             sudo apt-get update -qq
             sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
             if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
@@ -275,7 +293,7 @@ jobs:
             done
             python3 matrix_v85.py --mode merge --bundle-dir matrix_bundle --shards-root all_shards --shard-count 8 --out-dir "$RUNNER_TEMP/final_deliver"
             test -f "$RUNNER_TEMP/final_deliver/MS50_FINAL_MEDIA_QA.json"
-          ' > "$RUNNER_TEMP/ms50-merge.raw.log" 2>&1
+          '
           rc=$?
           set -e
           python3 ../runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-merge.raw.log" "$RUNNER_TEMP/ms50-merge.log"
