@@ -1,8 +1,8 @@
-name: UD30 short silent visual qualification Monolith source views
+name: UD30 short silent visual qualification Horsetail native size fix
 run-name: "UD30 quick visuals #${{ github.run_number }}"
 on:
   push:
-    branches: ["lab-ud30-monolith-native-recheck"]
+    branches: ["lab-ud30-horsetail-sized-proof"]
     paths: [".github/workflows/ud30-quick-proof.yml"]
 permissions:
   contents: read
@@ -11,7 +11,7 @@ env:
   LAB_REF: '85d253483d9793aa9379805d9b97a612be62a338'
 jobs:
   private_stage:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-monolith-native-recheck' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify distinct Monolith source views' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-horsetail-sized-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify actual sized Horsetail Firefall frames' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -30,14 +30,11 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - id: monolith-observatory
-            repo: Leonxlnx/monolithwilds
-            license: 1b61a70be020adabc5c306d0609f53c60f417f6f
-            three: '0.186.0'
-          - id: monolith-temple
-            repo: Leonxlnx/monolithwilds
-            license: 1b61a70be020adabc5c306d0609f53c60f417f6f
-            three: '0.186.0'
+          - id: horsetail-firefall
+            repo: Leonxlnx/horsetail-firefall
+            license: 3bce0e5a03c12c3385b1dc1da46409c1ebd85e63
+            three: '0.187.0'
+            query: ''
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,8 +55,8 @@ jobs:
           umask 077
           git clone --depth 1 --filter=blob:none --no-checkout "https://github.com/$SOURCE_REPO.git" "$RUNNER_TEMP/visual-source" >"$RUNNER_TEMP/clone.log" 2>&1
           cd "$RUNNER_TEMP/visual-source"
-          git sparse-checkout set --no-cone '/LICENSE' '/index.html' '/*.js' '/*.css' '/src/**/*.js' '/src/**/*.css' '/src/**/*.glsl' '/src/**/*.ts' '/src/**/*.json' '/src/**/*.vert' '/src/**/*.frag' '/shaders/**/*.glsl' '!/src/audio/**'
-          want=02dbcd3e790c21861dfecb47f4d9e23cccee35ec
+          git sparse-checkout set --no-cone '/LICENSE' '/index.html' '/*.js' '/*.css' '/src/**/*.js' '/src/**/*.css' '/src/**/*.glsl' '/src/**/*.ts' '/src/**/*.json' '/src/**/*.vert' '/src/**/*.frag' '/src/**/*.wasm' '/shaders/**/*.glsl' '/vendor/**/*.js' '/initial-state.bin.gz' '/public/index.html' '/public/style.css' '/public/bake/gi.bin'
+          want=ee3a628b4122568e82ca9a1d463f6800143d31e6
           if [ "$(git rev-parse HEAD)" != "$want" ]; then git fetch --depth 1 --filter=blob:none origin "$want" >>"$RUNNER_TEMP/clone.log" 2>&1; fi
           git checkout --detach "$want" >>"$RUNNER_TEMP/clone.log" 2>&1
           [[ "$(git hash-object LICENSE)" == "$EXPECTED_LICENSE" ]]
@@ -67,9 +64,9 @@ jobs:
           echo "SOURCE_COMMIT=$(git rev-parse HEAD)" >>"$GITHUB_ENV"
           echo "LICENSE_BLOB=$EXPECTED_LICENSE" >>"$GITHUB_ENV"
           echo "SOURCE_REPO=$SOURCE_REPO" >>"$GITHUB_ENV"
-          test -f index.html
+          [ -f index.html ] || [ -f public/index.html ]
           echo "ROOT_MIT_VERIFIED=${{ matrix.id }}"
-      - name: Local pinned Vite and source-only render tools
+      - name: Local pinned renderer dependencies only
         env:
           ID: ${{ matrix.id }}
           THREE_VERSION: ${{ matrix.three }}
@@ -78,37 +75,67 @@ jobs:
           mkdir -p "$RUNNER_TEMP/quick-tools" "$RUNNER_TEMP/quick-output"
           cd "$RUNNER_TEMP/quick-tools"
           npm init -y >/dev/null
-          npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@"$THREE_VERSION" vite@5.4.21 >"$RUNNER_TEMP/install.log" 2>&1
+          case "$ID" in
+            room-at-dawn) npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@"$THREE_VERSION" three-mesh-bvh@0.9.18 n8ao@2.0.1 vite@5.4.21 >"$RUNNER_TEMP/install.log" 2>&1 ;;
+            sakura-realm) npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@"$THREE_VERSION" n8ao@1.9.9 postprocessing@6.37.8 @vercel/analytics@2.0.1 vite@5.4.21 >"$RUNNER_TEMP/install.log" 2>&1 ;;
+            *) npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@"$THREE_VERSION" >"$RUNNER_TEMP/install.log" 2>&1 ;;
+          esac
           python3 -m pip install -q Pillow numpy
-          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-monolith-capture.mjs" capture.mjs
-      - name: Actual silent source-native ten frames
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-horsetail-sized-proof.mjs" ./quick-proof.mjs
+          test -s quick-proof.mjs
+      - name: Capture 10 actual silent CPU display frames
         env:
           ID: ${{ matrix.id }}
+          UD30_QUERY: ${{ matrix.query }}
+          UD30_FRAME_COUNT: "10"
         run: |
           set -euo pipefail
+          umask 077
           cd "$RUNNER_TEMP/visual-source"
+          ln -s "$RUNNER_TEMP/quick-tools/node_modules" dependencies
           ln -s "$RUNNER_TEMP/quick-tools/node_modules" node_modules
-          python3 - <<'PY'
+          python3 - "$ID" <<'PY'
+          import sys,re,base64,io,random
           from pathlib import Path
-          p=Path("src/main.js");s=p.read_text()
-          a="  ['audio', () => import('./audio/ambience.js'), { interactive: true }],"
-          assert s.count(a)==1
-          s=s.replace(a,"")
-          a="requestAnimationFrame(frame);";assert s.count(a)==2
-          p.write_text(s.replace(a,"if (!params.shot) requestAnimationFrame(frame);"))
+          ident=sys.argv[1]
+          if ident=="horsetail-firefall":
+              Path("index.html").write_bytes(Path("public/index.html").read_bytes())
+              Path("style.css").write_bytes(Path("public/style.css").read_bytes())
+              Path("vendor").symlink_to("dependencies/three/build")
           p=Path("index.html");s=p.read_text()
-          import re
-          s=re.sub(r'<link[^>]+(?:fonts.googleapis.com|fonts.gstatic.com)[^>]*>','',s)
+          if ident=="nightscape":
+              from PIL import Image,ImageDraw
+              # Replace embedded NASA map with an original conceptual procedural
+              # moon texture; no imported lunar photo in this qualification.
+              rng=random.Random(1817);im=Image.new("RGB",(512,256),(151,151,151));d=ImageDraw.Draw(im)
+              for _ in range(500):
+                  x=rng.randrange(512);y=rng.randrange(256);r=rng.randint(2,21);v=rng.randint(100,178)
+                  d.ellipse((x-r,y-r,x+r,y+r),fill=(v,v,v),outline=(max(v-18,0),)*3)
+              b=io.BytesIO();im.save(b,format="PNG")
+              s,n=re.subn(r"const MOON_MAP = '[^']+';", "const MOON_MAP = 'data:image/png;base64,"+base64.b64encode(b.getvalue()).decode()+"';",s,count=1);assert n==1
+              old="  requestAnimationFrame(loop);\n}\nrequestAnimationFrame(loop);"
+              new="  if(frame>=3){window.__UD_FRAME=()=>{simT+=1/30;clock+=1/30;frame++;render(1/30);return canvas.toDataURL('image/png');};return;}\n  requestAnimationFrame(loop);\n}\nrequestAnimationFrame(loop);"
+              assert s.count(old)==1
+              s=s.replace(old,new).replace("https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js","/dependencies/three/build/three.min.js")
+          if ident=="horsetail-firefall":
+              s=re.sub(r'(<(?:audio|video)\b[^>]*?)\s+src="[^"]*"',r'\1',s,flags=re.I)
           p.write_text(s)
+          if ident=="sakura-realm":
+              p=Path("src/main.js");v=p.read_text();v=v.replace("requestAnimationFrame(frame);","if(!window.__UD_CAPTURE) requestAnimationFrame(frame);");p.write_text(v)
           PY
-          printf '%s' 'export default {base:"./",server:{host:"127.0.0.1",port:8080,strictPort:true,hmr:false}};' > "$RUNNER_TEMP/monolith-vite.mjs"
-          node node_modules/vite/bin/vite.js --config "$RUNNER_TEMP/monolith-vite.mjs" --host 127.0.0.1 --port 8080 >"$RUNNER_TEMP/serve.log" 2>&1 &
-          srv=$!; trap 'kill "$srv" 2>/dev/null || true' EXIT
-          for attempt in {1..30}; do if curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null; then break; fi; sleep 1; done
+          if [ "$ID" = room-at-dawn ] || [ "$ID" = sakura-realm ]; then
+            printf 'export default {server:{host:"127.0.0.1",port:8080,strictPort:true}};' > "$RUNNER_TEMP/ud-vite.config.mjs"
+            node dependencies/vite/bin/vite.js --config "$RUNNER_TEMP/ud-vite.config.mjs" --host 127.0.0.1 --port 8080 >"$RUNNER_TEMP/serve.log" 2>&1 &
+          else
+            python3 -m http.server 8080 --bind 127.0.0.1 >"$RUNNER_TEMP/serve.log" 2>&1 &
+          fi
+          srv=$!
+          trap 'kill "$srv" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do if curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null; then break; fi; sleep 0.5; done
           curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null
           export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
           cd "$RUNNER_TEMP/quick-tools"
-          timeout 600 node capture.mjs "$RUNNER_TEMP/quick-output" "$ID" >"$RUNNER_TEMP/capture.log" 2>&1 || true
+          timeout 600 node ./quick-proof.mjs "$RUNNER_TEMP/quick-output" "$ID" >"$RUNNER_TEMP/capture.log" 2>&1 || true
           python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-native-verify.py" "$RUNNER_TEMP/quick-output" >>"$RUNNER_TEMP/capture.log" 2>&1
           grep -E '^QUICK_PROOF_(PASS|HOLD)=[a-z-]+:[0-9]+$' "$RUNNER_TEMP/capture.log"
           kill "$srv" 2>/dev/null || true
@@ -147,10 +174,10 @@ jobs:
           set -euo pipefail
           umask 077
           repo=habiburmunshi314-eng/content-factory-lab
-          branch=lab-ud30-monolith-native-recheck
+          branch=lab-ud30-horsetail-sized-proof
           [ "$(gh api "repos/$repo" --jq '.private')" = true ]
           [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
-          for id in monolith-observatory monolith-temple; do
+          for id in horsetail-firefall; do
             for type in proof preview capture-log; do
               file="$RUNNER_TEMP/$id-$type"
               if bash runner_tools/scripts/ms50-private-exchange.sh get "$id-$type" "$file" >/dev/null 2>&1; then
