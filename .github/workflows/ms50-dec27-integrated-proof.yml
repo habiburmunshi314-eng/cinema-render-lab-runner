@@ -1,0 +1,197 @@
+name: Integrated visuals and private resume final proof
+on:
+  push:
+    branches: ["lab-ms50-dec27-integrated-proof"]
+    paths: [".github/workflows/ms50-dec27-integrated-proof.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: 'habiburmunshi314-eng/content-factory-lab'
+  LAB_REF: 'aad1546bf49c8d87f6329312adc39775b7c8fd98'
+  MS50_RENDER_RESUME: '1'
+  MS50_RENDER_RESUME_PRIVATE: '1'
+  MS50_RENDER_CHUNK_FRAMES: '2'
+  MS50_VOICE_ONLY: '1'
+  V13_MULTISTYLE_50: '1'
+  MS50_STRICT_3D: '1'
+  MS50_TIMED_SHOTS: '1'
+  MS50_NATURAL_NARRATION: '1'
+jobs:
+  produce:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-dec27-integrated-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Verify all integrated visual registry contracts and paginated private render resume; qualify walking' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact private renderer dependencies
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >"$RUNNER_TEMP/resume-install.log" 2>&1
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >>"$RUNNER_TEMP/resume-install.log" 2>&1
+          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh >>"$RUNNER_TEMP/resume-install.log" 2>&1 || true; fi
+          npm --prefix style_engine_50 ci --ignore-scripts >>"$RUNNER_TEMP/resume-install.log" 2>&1
+          python3 -m pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy >>"$RUNNER_TEMP/resume-install.log" 2>&1
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >>"$GITHUB_ENV"
+          mkdir -p style_engine_50/_case_assets
+          cp diagnostics/weather-fixtures/storm.json style_engine_50/_case_assets/resume-synthetic.json
+
+      - name: Offline full regression and interruption/tamper tests
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tests -v >"$RUNNER_TEMP/resume-regression.log" 2>&1 || { echo RESUME_REGRESSION_FAILED; grep -E '^(FAIL|ERROR):|^Ran |^FAILED' "$RUNNER_TEMP/resume-regression.log" | tail -20; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/resume-regression.log"
+          node style_engine_50/core/render/test-ms50-resume.mjs
+      - name: Verify early map and newly authored walking candidate
+        working-directory: private_lab
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          MS50_RENDER_RESUME: '0'
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/new-motion-proof"
+          cp diagnostics/brief-motion-fixtures/map.json style_engine_50/_case_assets/map-early.json
+          cp diagnostics/walking-proof-fixture.json style_engine_50/_case_assets/walking.json
+          python3 - <<'PY'
+          from pathlib import Path
+          from engine_v72.ms50_cc0_pack import load_manifest,ensure_pack
+          from engine_v72.ms50_human_pack import _fetch_derived
+          from engine_v72.ms50_model_preflight import audit_model
+          root=Path('style_engine_50/styles/ms50-original-suited-human-walk-ik/demo')
+          rows=load_manifest(root/'asset-manifest.json','fcb98001695fc685b1d1c5da572cab92eb24ac4c35b8bca8ded5f8418bd5222d')
+          ensure_pack(root/'assets',rows,matched=True,fetch=_fetch_derived)
+          assert audit_model(root/'assets/suited-geometry-only.glb','66216795ef52cc9c4a1bdad73e95d2fdaff38042a0cd6e54569e5a1bf0ac1277')['verdict']=='pass'
+          print('WALK_CC0_MODEL_VERIFIED=1')
+          PY
+          cd style_engine_50
+          for id in map-early walking; do
+            if [ "$id" = walking ]; then style=ms50-original-suited-human-walk-ik; start=0.48; end=0.6466666667; else style=ms50-original-paper-fold; start=0.42; end=0.5866666667; fi
+            out="$RUNNER_TEMP/new-motion-proof/$id.mp4"
+            node core/render/render-video.mjs "$style" --aspect 16:9 --fps 30 --duration 0.1666666667 --clip-start "$start" --clip-end "$end" --documentary --payload "/_case_assets/$id.json" --workers 1 --out "$out" >"$RUNNER_TEMP/new-motion-$id.log" 2>&1 || { echo "NEW_MOTION_FAILED=$id"; grep -E 'Render failed:|READY|preflight' "$RUNNER_TEMP/new-motion-$id.log" | tail -5 | cut -c1-200; exit 1; }
+            ffprobe -v error -count_frames -show_streams -of json "$out" >"$RUNNER_TEMP/new-motion-proof/$id.json"
+            ffmpeg -y -v error -i "$out" -frames:v 5 "$RUNNER_TEMP/new-motion-proof/$id-%02d.png"
+          done
+          python3 - "$RUNNER_TEMP/new-motion-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          from PIL import Image,ImageChops,ImageStat
+          p=Path(sys.argv[1]);result={};sheet=Image.new('RGB',(1280,720))
+          for row,id in enumerate(('map-early','walking')):
+              rows=json.loads((p/(id+'.json')).read_text())['streams'];assert len(rows)==1
+              r=rows[0];assert r['codec_type']=='video' and r['width']==1920 and r['height']==1080 and r['r_frame_rate']=='30/1' and int(r['nb_read_frames'])==5
+              frames=[Image.open(p/f'{id}-{i:02}.png').convert('RGB') for i in range(1,6)];motion=[round(sum(ImageStat.Stat(ImageChops.difference(a,b)).mean)/3,5) for a,b in zip(frames,frames[1:])];assert min(motion)>.03,motion
+              for col,i in enumerate((0,4)):sheet.paste(frames[i].resize((640,360)),(col*640,row*360))
+              result[id]={'frames':5,'size':[1920,1080],'fps':30,'motion':motion};print('NEW_NATIVE_MOTION_PASS='+id+':'+str(motion))
+          sheet.save(p/'contact.jpg',quality=86);(p/'result.json').write_text(json.dumps(result))
+          PY
+          [ "$(gh repo view "$LAB_REPO" --json isPrivate --jq .isPrivate)" = true ]
+          branch="lab-ms50-final-motion-proof-$GITHUB_RUN_ID"
+          gh api --method POST "repos/$LAB_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$LAB_REF" >/dev/null
+          cd "$RUNNER_TEMP/new-motion-proof"
+          for file in result.json contact.jpg; do
+            python3 - "$file" "$branch" <<'PY'
+          import base64,json,sys
+          from pathlib import Path
+          p,branch=sys.argv[1:]
+          Path('body.json').write_text(json.dumps({'message':'Private native visual proof','branch':branch,'content':base64.b64encode(Path(p).read_bytes()).decode()}))
+          PY
+            gh api --method PUT "repos/$LAB_REPO/contents/diagnostics/final-motion-proof/$file" --input body.json >/dev/null
+          done
+          echo NEW_NATIVE_PRIVATE_PROOF_SAVED
+      - name: Create verified private exchange release
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh create
+      - name: Render and save all five frames privately
+        working-directory: private_lab/style_engine_50
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export MS50_RENDER_RESUME_ROOT="$RUNNER_TEMP/resume-cache"
+          test ! -e "$MS50_RENDER_RESUME_ROOT"
+          out="$RUNNER_TEMP/resume-output.mp4"
+          node core/render/render-video.mjs ms50-original-weather-storm --aspect 16:9 --fps 30 --duration 0.1666666667 --clip-start 1.8 --clip-end 1.9666666667 --documentary --payload "/_case_assets/resume-synthetic.json" --workers 1 --out "$out" >"$RUNNER_TEMP/resume-render.log" 2>&1 || { echo RESUME_RENDER_FAILED; grep -E 'Render failed:|\[MS50 resume\]|preflight' "$RUNNER_TEMP/resume-render.log" | tail -6 | cut -c1-300; exit 1; }
+          grep -F '[MS50 resume] frames=5 reused=0 rendered=5' "$RUNNER_TEMP/resume-render.log"
+          ffmpeg -v error -i "$out" -map 0:v:0 -f framemd5 "$RUNNER_TEMP/resume-proof.md5"
+
+      - name: Preserve only comparison hashes in private release
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh put resume-comparison "$RUNNER_TEMP/resume-proof.md5"
+  recover:
+    needs: produce
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact private renderer dependencies
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >"$RUNNER_TEMP/resume-install.log" 2>&1
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >>"$RUNNER_TEMP/resume-install.log" 2>&1
+          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh >>"$RUNNER_TEMP/resume-install.log" 2>&1 || true; fi
+          npm --prefix style_engine_50 ci --ignore-scripts >>"$RUNNER_TEMP/resume-install.log" 2>&1
+          python3 -m pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy >>"$RUNNER_TEMP/resume-install.log" 2>&1
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >>"$GITHUB_ENV"
+          mkdir -p style_engine_50/_case_assets
+          cp diagnostics/weather-fixtures/storm.json style_engine_50/_case_assets/resume-synthetic.json
+
+      - name: Fresh runner restores five frames without capture
+        working-directory: private_lab/style_engine_50
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export MS50_RENDER_RESUME_ROOT="$RUNNER_TEMP/resume-cache"
+          test ! -e "$MS50_RENDER_RESUME_ROOT"
+          out="$RUNNER_TEMP/resume-output.mp4"
+          node core/render/render-video.mjs ms50-original-weather-storm --aspect 16:9 --fps 30 --duration 0.1666666667 --clip-start 1.8 --clip-end 1.9666666667 --documentary --payload "/_case_assets/resume-synthetic.json" --workers 1 --out "$out" >"$RUNNER_TEMP/resume-render.log" 2>&1 || { echo RESUME_RENDER_FAILED; grep -E 'Render failed:|\[MS50 resume\]|preflight' "$RUNNER_TEMP/resume-render.log" | tail -6 | cut -c1-300; exit 1; }
+          grep -F '[MS50 resume] frames=5 reused=5 rendered=0' "$RUNNER_TEMP/resume-render.log"
+          ffmpeg -v error -i "$out" -map 0:v:0 -f framemd5 "$RUNNER_TEMP/resume-proof.md5"
+
+      - name: Compare decoded frame hashes across separate runners
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          bash runner_tools/scripts/ms50-private-exchange.sh get resume-comparison "$RUNNER_TEMP/resume-original.md5"
+          cmp "$RUNNER_TEMP/resume-proof.md5" "$RUNNER_TEMP/resume-original.md5"
+          echo "PRIVATE_RESUME_REAL_5_FRAMES_BITEXACT=PASS"
