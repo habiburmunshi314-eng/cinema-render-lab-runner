@@ -1,8 +1,8 @@
-name: UD30 short silent visual qualification batch 2
+name: UD30 short silent visual qualification native API batch 3
 run-name: "UD30 quick visuals #${{ github.run_number }}"
 on:
   push:
-    branches: ["lab-ud30-quick-proof-batch2"]
+    branches: ["lab-ud30-native-proof-batch3"]
     paths: [".github/workflows/ud30-quick-proof.yml"]
 permissions:
   contents: read
@@ -11,7 +11,7 @@ env:
   LAB_REF: '8146d33942560da340c814e3371053832d213082'
 jobs:
   private_stage:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-quick-proof-batch2' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify nine licensed visual candidates in ten frames' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-native-proof-batch3' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify seven existing repository native APIs in ten frames' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
   quick_visual:
     needs: private_stage
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -45,25 +45,15 @@ jobs:
             license: 283e3a012588b7e6650a0b46bae703f470d8cf71
             three: '0.170.0'
             query: ''
-          - id: webgpu-black-hole
-            repo: dgreenheck/webgpu-black-hole
-            license: a37eda3801e293d52160b4820ceeb21389666783
-            three: '0.181.1'
-            query: ''
           - id: athenaion
             repo: Leonxlnx/athenaion
             license: cfa96d6a91fe8daca90f04a60e3e7031db61db90
             three: '0.186.1'
-            query: '?shot=1&quality=preview'
+            query: ''
           - id: golden-temple
             repo: Leonxlnx/golden-temple
             license: cfa96d6a91fe8daca90f04a60e3e7031db61db90
             three: '0.186.1'
-            query: ''
-          - id: cheoma
-            repo: midagedev/cheoma
-            license: 28f3da43ad71e49030ea19a440ab100ee72c4078
-            three: '0.185.1'
             query: ''
           - id: napali
             repo: Leonxlnx/napali
@@ -119,7 +109,7 @@ jobs:
             npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@"$THREE_VERSION" >"$RUNNER_TEMP/install.log" 2>&1
           fi
           python3 -m pip install -q Pillow numpy
-          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-quick-proof.mjs" ./quick-proof.mjs
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-native-api-proof.mjs" ./quick-proof.mjs
           test -s quick-proof.mjs
       - name: Capture 10 actual silent CPU display frames
         env:
@@ -141,6 +131,10 @@ jobs:
               s=s.replace("<script type=\"module\"",'<script type="importmap">{"imports":{"three":"/dependencies/three/build/three.module.js","three/webgpu":"/dependencies/three/build/three.webgpu.js","three/tsl":"/dependencies/three/build/three.tsl.js","three/addons/":"/dependencies/three/examples/jsm/"}}</script><script type="module"',1)
           if sys.argv[1]=="webgpu-black-hole":
               s=s.replace("<script type=\"module\"",'<script type="importmap">{"imports":{"three":"/dependencies/three/build/three.module.js","three/webgpu":"/dependencies/three/build/three.webgpu.js","three/tsl":"/dependencies/three/build/three.tsl.js","three/addons/":"/dependencies/three/examples/jsm/","tweakpane":"/dependencies/tweakpane/dist/tweakpane.js"}}</script><script type="module"',1)
+          if sys.argv[1]=="navis":
+              old="\ntick();\n</script>"
+              assert s.count(old)==1
+              s=s.replace(old,"\nwindow.__UD_FRAME=()=>{frame(1/30);return renderer.domElement.toDataURL(\"image/png\");};\n</script>")
           p.write_text(s)
           PY
           python3 -m http.server 8080 --bind 127.0.0.1 >"$RUNNER_TEMP/serve.log" 2>&1 &
@@ -150,11 +144,9 @@ jobs:
           curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null
           export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
           cd "$RUNNER_TEMP/quick-tools"
-          if timeout 220 node ./quick-proof.mjs "$RUNNER_TEMP/visual-source" "$RUNNER_TEMP/quick-output" "$ID" >"$RUNNER_TEMP/capture.log" 2>&1 && python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-verify-quick.py" "$RUNNER_TEMP/quick-output" >>"$RUNNER_TEMP/capture.log" 2>&1; then
-            grep -E '^QUICK_PROOF_PASS=[a-z-]+:10$' "$RUNNER_TEMP/capture.log"
-          else
-            echo "QUICK_PROOF_HOLD=$ID"
-          fi
+          timeout 300 node ./quick-proof.mjs "$RUNNER_TEMP/visual-source" "$RUNNER_TEMP/quick-output" "$ID" >"$RUNNER_TEMP/capture.log" 2>&1 || true
+          python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-native-verify.py" "$RUNNER_TEMP/quick-output" >>"$RUNNER_TEMP/capture.log" 2>&1
+          grep -E '^QUICK_PROOF_(PASS|HOLD)=[a-z-]+:[0-9]+$' "$RUNNER_TEMP/capture.log"
           kill "$srv" 2>/dev/null || true
           trap - EXIT
       - name: Store private candidate proof only
@@ -167,7 +159,7 @@ jobs:
           root="$RUNNER_TEMP/quick-output"
           if [ -s "$root/proof.json" ]; then
             bash runner_tools/scripts/ms50-private-exchange.sh put "$ID-proof" "$root/proof.json"
-            bash runner_tools/scripts/ms50-private-exchange.sh put "$ID-preview" "$root/proof.jpg"
+            if [ -s "$root/proof.jpg" ]; then bash runner_tools/scripts/ms50-private-exchange.sh put "$ID-preview" "$root/proof.jpg"; fi
           fi
           for name in clone install capture; do
             if [ -s "$RUNNER_TEMP/$name.log" ]; then
@@ -191,10 +183,10 @@ jobs:
           set -euo pipefail
           umask 077
           repo=habiburmunshi314-eng/content-factory-lab
-          branch=lab-ud30-quick-proof-batch2
+          branch=lab-ud30-native-proof-batch3
           [ "$(gh api "repos/$repo" --jq '.private')" = true ]
           [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
-          for id in navis open-water jungle-trail webgpu-black-hole athenaion golden-temple cheoma napali monolithwilds; do
+          for id in navis open-water jungle-trail athenaion golden-temple napali monolithwilds; do
             for type in proof preview capture-log; do
               file="$RUNNER_TEMP/$id-$type"
               if bash runner_tools/scripts/ms50-private-exchange.sh get "$id-$type" "$file" >/dev/null 2>&1; then
