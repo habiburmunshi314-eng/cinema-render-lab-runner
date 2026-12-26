@@ -1,0 +1,83 @@
+name: Walking integration and full offline regression
+on:
+  push:
+    branches: ["lab-ms50-dec27-walk-integration-proof"]
+    paths: [".github/workflows/ms50-dec27-walk-integration-proof.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: 'habiburmunshi314-eng/content-factory-lab'
+  LAB_REF: 'ca401f3c5a1324e36bf46cf56b31c689ff7011e7'
+  MS50_VOICE_ONLY: '1'
+  V13_MULTISTYLE_50: '1'
+  MS50_STRICT_3D: '1'
+  MS50_TIMED_SHOTS: '1'
+  MS50_NATURAL_NARRATION: '1'
+jobs:
+  walk:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-dec27-walk-integration-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Verify old idle and new walking shared CC0 pack plus exact five frame native renderer' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Exact dependencies and full offline regression
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >"$RUNNER_TEMP/walk-deps.log" 2>&1
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >>"$RUNNER_TEMP/walk-deps.log" 2>&1
+          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh >>"$RUNNER_TEMP/walk-deps.log" 2>&1 || true; fi
+          npm --prefix style_engine_50 ci --ignore-scripts >>"$RUNNER_TEMP/walk-deps.log" 2>&1
+          python3 -m pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy >>"$RUNNER_TEMP/walk-deps.log" 2>&1
+          python3 -B -m unittest discover -s tests -v >"$RUNNER_TEMP/walk-regression.log" 2>&1 || { echo WALK_REGRESSION_FAILED; grep -E '^(FAIL|ERROR):|^Ran |^FAILED' "$RUNNER_TEMP/walk-regression.log" | tail -20; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/walk-regression.log"
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >>"$GITHUB_ENV"
+      - name: Prepare and stage exact shared human asset once; check both credits
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/walk-bundle" <<'PY'
+          import sys
+          from pathlib import Path
+          from engine_v72.ms50_human_pack import HUMAN_STYLE,WALK_STYLE,PACK,prepare_human_pack,stage_human_pack,human_credits,_fetch_derived
+          from engine_v72.v13_multistyle_50_bridge import _qualified_catalog
+          from engine_v72.ms50_model_preflight import sha
+          acts=[{'style_id':style,'native_cue':{'asset_pack':PACK},'gate_status':'PASS_85_PLUS'} for style in (HUMAN_STYLE,WALK_STYLE)]
+          fetches=[]
+          def fetch(row,target):
+              fetches.append(row['sha256']);_fetch_derived(row,target)
+          prepare_human_pack({'ms50_scorecard':acts},sys.argv[1],fetch=fetch)
+          assert len(fetches)==1
+          stage_human_pack(acts,sys.argv[1])
+          for a in acts:
+              file=Path('style_engine_50/styles')/a['style_id']/'demo/assets/suited-geometry-only.glb';assert sha(file)=='66216795ef52cc9c4a1bdad73e95d2fdaff38042a0cd6e54569e5a1bf0ac1277'
+              credit=human_credits(a,sys.argv[1],start_sec=1,end_sec=2,case_title='Generic modern man');assert credit[0]['license']=='CC0-1.0'
+          assert any(x['style_id']==WALK_STYLE for x in _qualified_catalog())
+          print('HUMAN_PACK_PASS=2_STYLES_ONE_DOWNLOAD')
+          PY
+      - name: Actual five frames after production pack staging
+        working-directory: private_lab/style_engine_50
+        run: |
+          set -euo pipefail
+          mkdir -p _case_assets
+          cp ../diagnostics/walking-proof-fixture.json _case_assets/walking.json
+          node core/render/render-video.mjs ms50-original-suited-human-walk-ik --aspect 16:9 --fps 30 --duration 0.1666666667 --clip-start 0.48 --clip-end 0.6466666667 --documentary --payload "/_case_assets/walking.json" --workers 1 --out "$RUNNER_TEMP/walk-integrated.mp4" >"$RUNNER_TEMP/walk-render.log" 2>&1 || { echo WALK_RENDER_FAILED; grep -E 'Render failed:|READY|preflight' "$RUNNER_TEMP/walk-render.log" | tail -5 | cut -c1-250; exit 1; }
+          ffprobe -v error -count_frames -show_streams -of json "$RUNNER_TEMP/walk-integrated.mp4" >"$RUNNER_TEMP/walk-probe.json"
+          python3 - "$RUNNER_TEMP/walk-probe.json" <<'PY'
+          import json,sys
+          rows=json.load(open(sys.argv[1]))['streams'];assert len(rows)==1
+          r=rows[0];assert r['codec_type']=='video' and r['width']==1920 and r['height']==1080 and r['r_frame_rate']=='30/1' and int(r['nb_read_frames'])==5
+          print("WALK_INTEGRATED_NATIVE_PASS=5:1920x1080:30:silent")
+          PY
