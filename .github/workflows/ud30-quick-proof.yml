@@ -1,17 +1,17 @@
-name: UD30 short silent visual qualification black hole TSL WebGL fallback five-frame
+name: UD30 short silent visual qualification coastal native simulation five-frame
 run-name: "UD30 quick visuals #${{ github.run_number }}"
 on:
   push:
-    branches: ["lab-ud30-blackhole-fiveframe-proof"]
+    branches: ["lab-ud30-coastal-fiveframe-proof"]
     paths: [".github/workflows/ud30-quick-proof.yml"]
 permissions:
   contents: read
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: '2b54829cc6089296b0c044e231fcb56d6166670f'
+  LAB_REF: '2170bc623e3cd565c633da09a8f2483b677fba4b'
 jobs:
   private_stage:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-blackhole-fiveframe-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify five native black hole raymarch frames' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-coastal-fiveframe-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify five native coastal simulation frames' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -30,10 +30,14 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - id: webgpu-black-hole
-            repo: dgreenheck/webgpu-black-hole
-            license: a37eda3801e293d52160b4820ceeb21389666783
-            three: '0.181.1'
+          - id: coastal-shore
+            repo: iamtechartist/coastal-simulation
+            license: ff14a23afa11f668e3f5cd4003d41dd7fa41f2a3
+            three: '0.185.0'
+          - id: coastal-breaker
+            repo: iamtechartist/coastal-simulation
+            license: ff14a23afa11f668e3f5cd4003d41dd7fa41f2a3
+            three: '0.185.0'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,7 +59,7 @@ jobs:
           git clone --depth 1 --filter=blob:none --no-checkout "https://github.com/$SOURCE_REPO.git" "$RUNNER_TEMP/visual-source" >"$RUNNER_TEMP/clone.log" 2>&1
           cd "$RUNNER_TEMP/visual-source"
           git sparse-checkout set --no-cone '/LICENSE' '/index.html' '/*.js' '/*.css' '/src/**/*.js' '/src/**/*.css' '/src/**/*.glsl' '/src/**/*.ts' '/src/**/*.json' '/src/**/*.vert' '/src/**/*.frag' '/src/**/*.wasm' '/shaders/**/*.glsl' '/vendor/**/*.js' '/initial-state.bin.gz' '/public/index.html' '!/src/audio/**' '/public/style.css' '/public/bake/gi.bin'
-          want=cf2fca75a9e774449057cbebe2197129249d96b8
+          want=2e95e1a3e757ca1268247417dee01606e5e3d55c
           if [ "$(git rev-parse HEAD)" != "$want" ]; then git fetch --depth 1 --filter=blob:none origin "$want" >>"$RUNNER_TEMP/clone.log" 2>&1; fi
           git checkout --detach "$want" >>"$RUNNER_TEMP/clone.log" 2>&1
           [[ "$(git hash-object LICENSE)" == "$EXPECTED_LICENSE" ]]
@@ -65,49 +69,47 @@ jobs:
           echo "SOURCE_REPO=$SOURCE_REPO" >>"$GITHUB_ENV"
           [ -f index.html ] || [ -f public/index.html ]
           echo "ROOT_MIT_VERIFIED=${{ matrix.id }}"
-      - name: Pin original Three and Vite dependency lock
+      - name: Pin source Three version and local capture tools
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/quick-tools" "$RUNNER_TEMP/quick-output"
           cd "$RUNNER_TEMP/quick-tools"
           npm init -y >/dev/null
-          npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@0.181.1 tweakpane@4.0.5 vite@5.4.21 >"$RUNNER_TEMP/install.log" 2>&1
+          npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@0.185.0 >"$RUNNER_TEMP/install.log" 2>&1
           python3 -m pip install -q Pillow numpy
-          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-blackhole-fiveframe.mjs" capture.mjs
-      - name: Actual five-frame raymarched black hole with WebGL backend
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-coastal-fiveframe.mjs" capture.mjs
+      - name: Actual five-frame source-native coastal view
         env:
           ID: ${{ matrix.id }}
           UD30_FRAME_COUNT: "5"
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/visual-source"
-          ln -s "$RUNNER_TEMP/quick-tools/node_modules" node_modules
+          ln -s "$RUNNER_TEMP/quick-tools/node_modules" dependencies
           python3 - <<'PY'
           from pathlib import Path
-          p=Path("main.js");s=p.read_text()
-          old="new THREE.WebGPURenderer({ antialias: true })"
+          p=Path("src/main.js");s=p.read_text()
+          old="forceWebGL:new URLSearchParams(location.search).has('webgl'),powerPreference:'high-performance'"
           assert s.count(old)==1
-          s=s.replace(old,"new THREE.WebGPURenderer({ antialias: true, forceWebGL: true, preserveDrawingBuffer: true })")
-          old="  animate();\n}).catch(err => {"
+          s=s.replace(old,old+",preserveDrawingBuffer:true")
+          old="renderer.setAnimationLoop(frame);worker.postMessage({type:'pause',value:paused});"
           assert s.count(old)==1
-          s=s.replace(old,'''  window.__BH_FRAME=n=>{
-            const t=n/30;camera.position.set(20*Math.sin(t*.025),-5,20*Math.cos(t*.025));camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
-            blackHoleSimulation.update(1/30,camera);
-            if(postProcessing)postProcessing.render();else renderer.render(scene,camera);
-            return renderer.domElement.toDataURL("image/png");
-          };
-          window.__BH_READY=true;
-          }).catch(err => {''')
+          s=s.replace(old,"""worker.postMessage({type:'pause',value:false});
+          navigation.setView(new URLSearchParams(location.search).get('view')||'shore',true);
+          window.__COAST_FRAME=n=>{
+            navigation.position.x+=.022;
+            frame(last+1000/30);
+            return renderer.domElement.toDataURL('image/png');
+          };""")
           p.write_text(s)
           PY
-          printf '%s' 'export default {server:{host:"127.0.0.1",port:8080,strictPort:true,hmr:false}};' > "$RUNNER_TEMP/blackhole-vite.mjs"
-          node node_modules/vite/bin/vite.js --config "$RUNNER_TEMP/blackhole-vite.mjs" --host 127.0.0.1 --port 8080 >"$RUNNER_TEMP/serve.log" 2>&1 &
+          python3 -m http.server 8080 --bind 127.0.0.1 >"$RUNNER_TEMP/serve.log" 2>&1 &
           srv=$!; trap 'kill "$srv" 2>/dev/null || true' EXIT
           for attempt in {1..30}; do if curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null; then break; fi; sleep 1; done
           curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null
           export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
           cd "$RUNNER_TEMP/quick-tools"
-          timeout 300 node capture.mjs "$RUNNER_TEMP/quick-output" "$ID" >"$RUNNER_TEMP/capture.log" 2>&1 || true
+          timeout 480 node capture.mjs "$RUNNER_TEMP/quick-output" "$ID" >"$RUNNER_TEMP/capture.log" 2>&1 || true
           python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-native-verify5.py" "$RUNNER_TEMP/quick-output" >>"$RUNNER_TEMP/capture.log" 2>&1
           grep -E '^QUICK_PROOF_(PASS|HOLD)=[a-z-]+:[0-9]+$' "$RUNNER_TEMP/capture.log"
           kill "$srv" 2>/dev/null || true
@@ -146,10 +148,10 @@ jobs:
           set -euo pipefail
           umask 077
           repo=habiburmunshi314-eng/content-factory-lab
-          branch=lab-ud30-blackhole-fiveframe-proof
+          branch=lab-ud30-coastal-fiveframe-proof
           [ "$(gh api "repos/$repo" --jq '.private')" = true ]
           [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
-          for id in webgpu-black-hole; do
+          for id in coastal-shore coastal-breaker; do
             for type in proof preview capture-log; do
               file="$RUNNER_TEMP/$id-$type"
               if bash runner_tools/scripts/ms50-private-exchange.sh get "$id-$type" "$file" >/dev/null 2>&1; then
