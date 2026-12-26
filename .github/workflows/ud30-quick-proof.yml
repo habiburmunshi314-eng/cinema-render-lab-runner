@@ -1,8 +1,8 @@
-name: UD30 short silent visual qualification standalone Cheoma architecture
+name: UD30 short silent visual qualification contextual Cheoma village
 run-name: "UD30 quick visuals #${{ github.run_number }}"
 on:
   push:
-    branches: ["lab-ud30-cheoma-api-proof"]
+    branches: ["lab-ud30-cheoma-village-proof"]
     paths: [".github/workflows/ud30-quick-proof.yml"]
 permissions:
   contents: read
@@ -11,7 +11,7 @@ env:
   LAB_REF: '85d253483d9793aa9379805d9b97a612be62a338'
 jobs:
   private_stage:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-cheoma-api-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify three exact Joseon architecture types' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-cheoma-village-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify contextual Joseon village cinematic view' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -30,9 +30,7 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - id: cheoma-palace
-          - id: cheoma-temple
-          - id: cheoma-house
+          - id: cheoma-village
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,7 +67,7 @@ jobs:
           echo "SOURCE_REPO=midagedev/cheoma" >>"$GITHUB_ENV"
           echo "LICENSE_BLOB=28f3da43ad71e49030ea19a440ab100ee72c4078" >>"$GITHUB_ENV"
           python3 -m pip install -q Pillow numpy
-          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-cheoma-scene.mjs" main.mjs
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-cheoma-village-scene.mjs" main.mjs
           cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-cheoma-capture.mjs" capture.mjs
           printf '%s' '<!doctype html><html><head><style>html,body,canvas{margin:0;width:100%;height:100%;display:block;overflow:hidden}</style></head><body><canvas></canvas><script type="module" src="/main.mjs"></script></body></html>' > index.html
           echo "ROOT_MIT_VERIFIED=$ID"
@@ -128,10 +126,10 @@ jobs:
           set -euo pipefail
           umask 077
           repo=habiburmunshi314-eng/content-factory-lab
-          branch=lab-ud30-cheoma-api-proof
+          branch=lab-ud30-cheoma-village-proof
           [ "$(gh api "repos/$repo" --jq '.private')" = true ]
           [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
-          for id in cheoma-palace cheoma-temple cheoma-house; do
+          for id in cheoma-village; do
             for type in proof preview capture-log; do
               file="$RUNNER_TEMP/$id-$type"
               if bash runner_tools/scripts/ms50-private-exchange.sh get "$id-$type" "$file" >/dev/null 2>&1; then
