@@ -1,0 +1,140 @@
+name: Private chunk resume 5-frame proof
+on:
+  push:
+    branches: ["lab-ms50-resume-dec27-proof"]
+    paths: [".github/workflows/ms50-resume-dec27-proof.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: 'habiburmunshi314-eng/content-factory-lab'
+  LAB_REF: '954bfa8e988d757d0ce4184aa42a28457b2f49c2'
+  MS50_RENDER_RESUME: '1'
+  MS50_RENDER_RESUME_PRIVATE: '1'
+  MS50_RENDER_CHUNK_FRAMES: '2'
+  MS50_VOICE_ONLY: '1'
+  V13_MULTISTYLE_50: '1'
+  MS50_STRICT_3D: '1'
+  MS50_TIMED_SHOTS: '1'
+  MS50_NATURAL_NARRATION: '1'
+jobs:
+  produce:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-resume-dec27-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Prove resumable chunks using two isolated private CPU jobs and five actual frames' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact private renderer dependencies
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >"$RUNNER_TEMP/resume-install.log" 2>&1
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >>"$RUNNER_TEMP/resume-install.log" 2>&1
+          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh >>"$RUNNER_TEMP/resume-install.log" 2>&1 || true; fi
+          npm --prefix style_engine_50 ci --ignore-scripts >>"$RUNNER_TEMP/resume-install.log" 2>&1
+          python3 -m pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy >>"$RUNNER_TEMP/resume-install.log" 2>&1
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >>"$GITHUB_ENV"
+          mkdir -p style_engine_50/_case_assets
+          cp diagnostics/weather-fixtures/storm.json style_engine_50/_case_assets/resume-synthetic.json
+
+      - name: Offline full regression and interruption/tamper tests
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tests -v >"$RUNNER_TEMP/resume-regression.log" 2>&1 || { echo RESUME_REGRESSION_FAILED; grep -E '^(FAIL|ERROR):|^Ran |^FAILED' "$RUNNER_TEMP/resume-regression.log" | tail -20; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/resume-regression.log"
+          node style_engine_50/core/render/test-ms50-resume.mjs
+      - name: Create verified private exchange release
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh create
+      - name: Render and save all five frames privately
+        working-directory: private_lab/style_engine_50
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export MS50_RENDER_RESUME_ROOT="$RUNNER_TEMP/resume-cache"
+          test ! -e "$MS50_RENDER_RESUME_ROOT"
+          out="$RUNNER_TEMP/resume-output.mp4"
+          node core/render/render-video.mjs ms50-original-weather-storm --aspect 16:9 --fps 30 --duration 0.1666666667 --clip-start 1.8 --clip-end 1.9666666667 --documentary --payload "/_case_assets/resume-synthetic.json" --workers 1 --out "$out" >"$RUNNER_TEMP/resume-render.log" 2>&1 || { echo RESUME_RENDER_FAILED; grep -E 'Render failed:|\[MS50 resume\]|preflight' "$RUNNER_TEMP/resume-render.log" | tail -6 | cut -c1-300; exit 1; }
+          grep -F '[MS50 resume] frames=5 reused=0 rendered=5' "$RUNNER_TEMP/resume-render.log"
+          ffmpeg -v error -i "$out" -map 0:v:0 -f framemd5 "$RUNNER_TEMP/resume-proof.md5"
+
+      - name: Preserve only comparison hashes in private release
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh put resume-comparison "$RUNNER_TEMP/resume-proof.md5"
+  recover:
+    needs: produce
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact private renderer dependencies
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >"$RUNNER_TEMP/resume-install.log" 2>&1
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >>"$RUNNER_TEMP/resume-install.log" 2>&1
+          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh >>"$RUNNER_TEMP/resume-install.log" 2>&1 || true; fi
+          npm --prefix style_engine_50 ci --ignore-scripts >>"$RUNNER_TEMP/resume-install.log" 2>&1
+          python3 -m pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy >>"$RUNNER_TEMP/resume-install.log" 2>&1
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >>"$GITHUB_ENV"
+          mkdir -p style_engine_50/_case_assets
+          cp diagnostics/weather-fixtures/storm.json style_engine_50/_case_assets/resume-synthetic.json
+
+      - name: Fresh runner restores five frames without capture
+        working-directory: private_lab/style_engine_50
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export MS50_RENDER_RESUME_ROOT="$RUNNER_TEMP/resume-cache"
+          test ! -e "$MS50_RENDER_RESUME_ROOT"
+          out="$RUNNER_TEMP/resume-output.mp4"
+          node core/render/render-video.mjs ms50-original-weather-storm --aspect 16:9 --fps 30 --duration 0.1666666667 --clip-start 1.8 --clip-end 1.9666666667 --documentary --payload "/_case_assets/resume-synthetic.json" --workers 1 --out "$out" >"$RUNNER_TEMP/resume-render.log" 2>&1 || { echo RESUME_RENDER_FAILED; grep -E 'Render failed:|\[MS50 resume\]|preflight' "$RUNNER_TEMP/resume-render.log" | tail -6 | cut -c1-300; exit 1; }
+          grep -F '[MS50 resume] frames=5 reused=5 rendered=0' "$RUNNER_TEMP/resume-render.log"
+          ffmpeg -v error -i "$out" -map 0:v:0 -f framemd5 "$RUNNER_TEMP/resume-proof.md5"
+
+      - name: Compare decoded frame hashes across separate runners
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          bash runner_tools/scripts/ms50-private-exchange.sh get resume-comparison "$RUNNER_TEMP/resume-original.md5"
+          cmp "$RUNNER_TEMP/resume-proof.md5" "$RUNNER_TEMP/resume-original.md5"
+          echo "PRIVATE_RESUME_REAL_5_FRAMES_BITEXACT=PASS"
