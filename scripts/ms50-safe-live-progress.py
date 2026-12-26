@@ -34,6 +34,8 @@ def safe_line(line):
  if m:
   done,total,phase=map(int,m.groups())
   if 1<=done<=total<=5000 and 1<=phase<=62:return f"Phase {phase}: visual {done}/{total} verified"
+ m=re.fullmatch(r"\[MS50_PROGRESS\] (restored_voice|preserved_voice)=([0-9]{1,2})",line)
+ if m and 1<=int(m[2])<=62:return f"Saved main voice: {int(m[2])} WAVs rechecked; no main TTS"
  m=re.fullmatch(r"\[MS50_PROGRESS\] label_retake=([12])",line)
  if m:return f"Level label voice retry {m[1]}/2"
  m=re.fullmatch(r"\[MS50_EVIDENCE_CARDS\] added=([0-9]{1,2}) reviewed=([0-9]{1,2})",line)
