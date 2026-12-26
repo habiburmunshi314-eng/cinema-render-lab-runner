@@ -1,0 +1,39 @@
+name: Recover exact private cue review diagnostic
+on:
+  push:
+    branches: ["lab-ms50-prep-51982034258-diagnostic"]
+    paths: [".github/workflows/ms50-prep-51982034258-diagnostic.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: 'a1d41f576b04714b232693eb8ab91a73bfc76745'
+jobs:
+  inspect:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-prep-51982034258-diagnostic' && github.event.head_commit.message == 'Retrieve exact private visual review failure without new image generation' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - name: Retrieve already saved private preparation log
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_RUN_ID=51982034258 bash runner_tools/scripts/ms50-private-exchange.sh get prep-prep-log "$RUNNER_TEMP/prep.log"
+          repo=habiburmunshi314-eng/content-factory-lab
+          branch=lab-ms50-prep-51982034258-diagnostic
+          [ "$(gh api "repos/$repo" --jq '.private')" = true ]
+          [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
+          python3 - "$RUNNER_TEMP/prep.log" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import json,sys,base64
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          assert 0<p.stat().st_size<500000
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Save private visual review failure","branch":sys.argv[3],"content":base64.b64encode(p.read_bytes()).decode()}))
+          PY
+          gh api -X PUT "repos/$repo/contents/diagnostics/prep-51982034258.log" --input "$RUNNER_TEMP/payload.json" >/dev/null
+          echo EXACT_PRIVATE_PREP_DIAGNOSTIC_SAVED
