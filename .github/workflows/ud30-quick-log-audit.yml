@@ -1,0 +1,44 @@
+name: UD30 quick batch 1 diagnostics
+on:
+  push:
+    branches: ["lab-ud30-quick-log-audit"]
+    paths: [".github/workflows/ud30-quick-log-audit.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: '8146d33942560da340c814e3371053832d213082'
+jobs:
+  audit:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-quick-log-audit' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - name: Retrieve exact prior private error logs
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          repo=habiburmunshi314-eng/content-factory-lab
+          branch=lab-ud30-quick-log-audit
+          [ "$(gh api "repos/$repo" --jq '.private')" = true ]
+          [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
+          for id in navis open-water jungle-trail webgpu-black-hole; do
+            f="$RUNNER_TEMP/$id.log"
+            if GITHUB_RUN_ID=51941075052 LAB_REF=8146d33942560da340c814e3371053832d213082 bash runner_tools/scripts/ms50-private-exchange.sh get "$id-capture-log" "$f" >/dev/null 2>&1; then
+              python3 - "$f" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import sys,json,base64
+          from pathlib import Path
+          b=Path(sys.argv[1]).read_bytes()
+          assert len(b)<1000000
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Retain exact private quick proof diagnostic","branch":sys.argv[3],"content":base64.b64encode(b).decode()}))
+          PY
+              gh api -X PUT "repos/$repo/contents/diagnostics/ud30-$id-error.log" --input "$RUNNER_TEMP/payload.json" >/dev/null
+              echo "QUICK_DIAGNOSTIC_SAVED=$id"
+            else
+              echo "QUICK_DIAGNOSTIC_MISSING=$id"
+            fi
+          done
