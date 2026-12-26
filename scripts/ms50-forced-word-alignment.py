@@ -106,64 +106,29 @@ def main():
             print(f"ALIGN_PHASE_REUSED={idx+1}:{stats['word_count']}",flush=True)
         else:
             last="alignment_runtime"
-            for attempt,(profile,opts) in enumerate(attempts,1):
-                try:
-                    result=model.align(str(path),alignment_text,language="hi",verbose=None,original_split=False,failure_threshold=.1,**opts)
-                    raw_rows=rows_from_result(result)
-                    invalid=[{"i":j,"word":str(w.get("word") or "")[:100],"start":w["start"],"end":w["end"],"probability":w["probability"],"context":[str(x.get("word") or "")[:100] for x in raw_rows[max(0,j-3):j+4]]} for j,w in enumerate(raw_rows) if text_tokens(w.get("word")) and w["end"]<=w["start"]]
-                    phase_trace["attempts"].append({"profile":profile,"zero_words":invalid[:40]})
-                    words,stats=validate_alignment(raw_rows,alignment_text,duration)
-                    alias_receipt=None
-                    if alias_used:
-                        from faster_whisper.audio import decode_audio
-                        import numpy as np
-                        if text_tokens(words[0]["word"])!=text_tokens("अमेलिया") or text_tokens(words[1]["word"])!=text_tokens("एयरहार्ट"):raise AlignmentError("alias_tokenization")
-                        audio=decode_audio(str(path),sampling_rate=16000)
-                        # A separate unprompted acoustic decode of the existing prefix.
-                        segments,_=model.transcribe_original(audio[:3*16000],language="hi",word_timestamps=True,beam_size=5,condition_on_previous_text=False,vad_filter=False)
-                        independent=[{"word":w.word,"start":w.start,"end":w.end,"probability":w.probability} for seg in segments for w in (seg.words or [])]
-                        phase_trace["independent_prefix"]=independent
-                        if len(independent)<2 or min(independent[0]["probability"],independent[1]["probability"])<.45:raise AlignmentError("alias_independent_low_confidence")
-                        import difflib
-                        def ratio(a,b):
-                            return difflib.SequenceMatcher(None,"".join(text_tokens(a)),"".join(text_tokens(b))).ratio()
-                        # Phonetic spelling variation is explicitly allowed, names and timing cannot be invented.
-                        if ratio(independent[0]["word"],"अमेलिया")<.55 or ratio(independent[1]["word"],"एयरहार्ट")<.45:raise AlignmentError("alias_independent_name_mismatch")
-                        if abs(words[0]["start"]-independent[0]["start"])>.55 or abs(words[1]["end"]-independent[1]["end"])>.65:raise AlignmentError("alias_independent_timing_mismatch")
-                        # Independently decode the previously hallucinated 12–30s region in short acoustic chunks.
-                        checks=[]
-                        for start,finish in ((12.,21.),(21.,30.)):
-                            segments,_=model.transcribe_original(audio[round(start*16000):round(finish*16000)],language="hi",word_timestamps=True,beam_size=5,condition_on_previous_text=False,vad_filter=False)
-                            raw=[{"word":w.word,"start":w.start,"end":w.end,"probability":w.probability} for seg in segments for w in (seg.words or []) if text_tokens(w.word)]
-                            in_range=[w["word"] for w in words if start+.4<=w["start"] and w["end"]<=finish-.4]
-                            good=[r for r in raw if r["end"]>r["start"] and r["end"]-r["start"]<=2.5 and r["probability"]>=.45]
-                            matches=sum(any(ratio(r["word"],v)>=.72 for v in in_range) for r in good)
-                            checks.append({"start":start,"end":finish,"recognized":len(raw),"supported":len(good),"matching":matches})
-                            phase_trace.setdefault("independent_middle",[]).append({"start":start,"end":finish,"words":raw,"aligned_expected":in_range})
-                            if len(good)<4 or matches<3:raise AlignmentError("middle_acoustic_crosscheck")
-                        old_prefix=[dict(words[0]),dict(words[1])]
-                        # Keep measured times/probabilities and restore the exact original written named identity.
-                        words[0]["word"]="Amelia";words[1]["word"]="Earhart।"
-                        words,stats=validate_alignment(words,spoken,duration)
-                        alias_receipt={"original":"Amelia Earhart","phonetic":"अमेलिया एयरहार्ट","indices":[0,1],"acoustic_words":old_prefix,"independent_prefix":independent[:2],"middle_checks":checks}
-                        print("ALIGN_ALIAS_MIDDLE_CHECK=2",flush=True)
-                    if bind_audio(path)!=before:raise AlignmentError("voice_changed")
-                    receipt["phases"].append({"index":idx,"duration":duration,"voice_binding":before,"script_sha256":text_binding(text),"words":words,"stats":stats,"profile":profile,"alignment_model":MEDIUM_ID,**({"spoken_text":spoken,"spoken_sha256":text_binding(spoken),"cleaner_source_git_blob":"9dde28c69f6d0f170c56b5309ec0aea3fb0613d6"} if changed else {}),**({"phonetic_alias_proof":alias_receipt} if alias_receipt else {})})
-                    print(f"ALIGN_PHASE_PASS={idx+1}:{stats['word_count']}:{stats['median_probability']:.3f}:{stats['end_coverage']:.3f}",flush=True)
-                    break
-                except AlignmentError as exc:
-                    last=str(exc);print(f"ALIGN_ATTEMPT_FAIL={idx+1}:{attempt}:{last}",flush=True)
-                except Exception:
-                    last="alignment_runtime"; print(f"ALIGN_ATTEMPT_FAIL={idx+1}:{attempt}:{last}",flush=True)
-                    import traceback;traceback.print_exc()
-            else:
-                errors+=1;receipt["phases"].append({"index":idx,"status":"failed","reason":last})
-                print(f"ALIGN_PHASE_FAIL={idx+1}:{last}",flush=True)
-                phase_trace.update(locked_script=text,exact_tts_input=spoken)
-                # Independent raw medium decode to pinpoint words that may not actually be spoken.
-                segments,_=model.transcribe_original(str(path),language="hi",word_timestamps=True,beam_size=5,condition_on_previous_text=False,vad_filter=True)
-                phase_trace["raw_medium_words"]=[{"word":w.word,"start":w.start,"end":w.end,"probability":w.probability} for seg in segments for w in (seg.words or [])]
-            if alias_used or changed or last=="zero_or_negative_word_duration":trace["phases"].append(phase_trace)
+            # Decode overlapping short chunks independently, whether global alignment passes or not.
+            from faster_whisper.audio import decode_audio
+            import numpy as np
+            audio=decode_audio(str(path),sampling_rate=16000)
+            phase_trace["locked_script"]=text
+            phase_trace["exact_tts_input"]=spoken
+            phase_trace["independent_chunks"]=[]
+            for a,b in [(0.,12.),(10.,22.),(20.,32.),(30.,42.),(40.,duration)]:
+                clip=audio[round(a*16000):round(b*16000)]
+                if len(clip)<1600:continue
+                segments,_=model.transcribe_original(clip,language="hi",word_timestamps=True,beam_size=5,condition_on_previous_text=False,vad_filter=False)
+                raw=[{"word":w.word,"start":round(a+w.start,3),"end":round(a+w.end,3),"probability":w.probability} for seg in segments for w in (seg.words or [])]
+                slices=[]
+                for n in range(0,len(clip),16000):
+                    x=clip[n:n+16000].astype(float)
+                    slices.append(round(float(np.sqrt(np.mean(x*x))),6))
+                phase_trace["independent_chunks"].append({"start":a,"end":b,"rms_per_second":slices,"words":raw})
+                print(f"ALIGN_PHASE_CHUNK={idx+1}:{round(a)}:{round(b)}:{len(raw)}",flush=True)
+            # Preserve exact approved rows for all other phases; this is a diagnostic, not timing approval.
+            errors+=1
+            receipt["phases"].append({"index":idx,"status":"failed","reason":"independent_chunk_diagnostic"})
+            trace["phases"].append(phase_trace)
+            print(f"ALIGN_PHASE_FAIL={idx+1}:independent_chunk_diagnostic",flush=True)
         (out/"alignment-private-trace.json").write_text(json.dumps(trace,ensure_ascii=False),encoding="utf8")
         (out/"alignment-receipt.json").write_text(json.dumps(receipt,ensure_ascii=False),encoding="utf-8")
     assert_recovered_voice_unchanged(phases,hashes)
