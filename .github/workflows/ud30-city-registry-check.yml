@@ -1,0 +1,100 @@
+name: Verify twenty-one new licensed Lab bundles and exact routing
+on:
+  push:
+    branches: ["lab-ud30-city-registry-check"]
+    paths: [".github/workflows/ud30-city-registry-check.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-city-registry-check' && github.event.head_commit.message == 'Verify twenty-one actual qualified source bundles and scene guards' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '19800f1fdd227291c22b8761b4da9f968e636a37'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Actual source integrity and exact cue test
+        run: |
+          set -euo pipefail
+          python3 -m py_compile engine_v72/ms50_native_cue_windows.py engine_v72/v13_multistyle_50_bridge.py
+          python3 - <<'PY'
+          from pathlib import Path
+          from types import SimpleNamespace
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source,runtime_native_window,candidate_window
+          root=Path("style_engine_50")
+          ids=["ud30-navis-flooded-cathedral-exact","ud30-room-at-dawn-exact","ud30-open-water-sunset-exact","ud30-monolith-observatory-exact","ud30-monolith-temple-exact","ud30-horsetail-waterfall-exact","ud30-sakura-canopy-exact","ud30-nightscape-cloud-sea-exact","ud30-coastal-shore-exact","ud30-coastal-breaker-exact","ud30-blackhole-raymarch-exact","ud30-jungle-canopy-exact","ud30-jungle-ruins-exact","ud30-cheoma-palace-exact","ud30-cheoma-temple-exact","ud30-cheoma-house-exact","ud30-casa-cliffside-lounge-exact","ud30-golden-temple-pagoda-exact","ud30-water-world-lagoon-exact","ud30-athenaion-temple-exact","ud30-athenaion-columns-exact","ud30-codefilms-lotus-pond-exact","ud30-babylon-gate-exact","ud30-babylon-lion-exact","ud30-ring-shadow-saturn-exact","ud30-ink-dragon-sculpture-exact","ud30-castle-gothic-exact","ud30-city-skyline-exact"]
+          for id in ids:
+              row=next(x for x in WINDOWS if x["id"]==id)
+              assert verified_native_source(row,root),f"Digest mismatch: {id}"
+          cases=[
+            ("Conceptual open ocean at sunset","open_ocean_at_sunset","open ocean at sunset","maritime","timeless",ids[2]),
+            ("Fictional drowned observatory","fictional_drowned_observatory","drowned observatory","architecture","unknown",ids[3]),
+            ("Fictional inverted temple","fictional_inverted_temple","inverted temple","architecture","unknown",ids[4]),
+            ("Conceptual snowy granite cliff waterfall","snowy_granite_cliff_waterfall","snowy granite cliff waterfall","nature","timeless",ids[5]),
+            ("Conceptual blooming cherry blossom canopy","cherry_blossom_tree_canopy","cherry blossom tree canopy","nature","timeless",ids[6]),
+            ("Conceptual moonlit cloud sea","moonlit_cloud_sea","moonlit cloud sea","nature","timeless",ids[7]),
+            ("Conceptual rocky shoreline waves","rocky_shoreline_waves","rocky shoreline waves","nature","timeless",ids[8]),
+            ("Conceptual breaking coastal swells","breaking_coastal_swells","breaking coastal swells","maritime","timeless",ids[9]),
+            ("Conceptual Schwarzschild black hole","schwarzschild_black_hole","Schwarzschild black hole","space","timeless",ids[10]),
+            ("Conceptual tropical jungle trail","tropical_jungle_trail","tropical jungle trail","nature","timeless",ids[11]),
+            ("Fictional overgrown jungle ruins","overgrown_jungle_ruins","overgrown jungle ruins","architecture","unknown",ids[12]),
+            ("Conceptual Joseon palace hall model","joseon_palace_hall_model","Joseon palace hall","architecture","early_modern",ids[13]),
+            ("Conceptual Korean Buddhist temple hall model","korean_buddhist_temple_hall_model","Korean Buddhist temple hall","history","early_modern",ids[14]),
+            ("Traditional Korean hanok model","traditional_korean_hanok_model","traditional Korean hanok","architecture","historical_unknown",ids[15]),
+            ("Conceptual modern cliffside living room at sunset","modern_cliffside_living_room_at_sunset","modern cliffside living room at sunset","architecture","contemporary",ids[16]),
+            ("Conceptual Japanese five-storey pagoda","japanese_five_storey_pagoda","Japanese five-storey pagoda","architecture","historical_unknown",ids[17]),
+            ("Fictional turquoise lagoon pavilions","fictional_turquoise_lagoon_pavilions","fictional turquoise lagoon pavilions","fantasy","timeless",ids[18]),
+            ("Conceptual Greek Doric temple","conceptual_greek_doric_temple","Greek Doric temple","architecture","ancient",ids[19]),
+            ("Classical Greek column orders","classical_greek_column_orders","classical Greek column orders","history","ancient",ids[20]),
+            ("Illustrative pink lotus flower closeup","pink_lotus_flower_closeup","pink lotus flower closeup","biology","timeless",ids[21]),
+            ("Ishtar Gate reconstruction","ishtar_gate_reconstruction","Ishtar Gate","history","ancient",ids[22]),
+            ("Babylon Processional Way lion relief","babylon_processional_way_lion_relief","Processional Way lion relief","architecture","ancient",ids[23]),
+            ("Illustrative East Asian mythological dragon","east_asian_mythological_dragon","East Asian mythological dragon","mythology","timeless",ids[25]),
+            ("Fictional Gothic castle","fictional_gothic_castle","Gothic castle","architecture","medieval",ids[26]),
+            ("Fictional modern waterfront city","fictional_modern_waterfront_city","modern waterfront city","architecture","contemporary",ids[27]),
+          ]
+          for title,sub,spoken,domain,era,expected in cases:
+              i=SimpleNamespace(domain=domain,era=era)
+              r=runtime_native_window(title,sub,spoken,i,"illustrative",root=root)
+              assert r and r["id"]==expected,expected
+              assert candidate_window(title,sub,spoken,i,"observed") is None
+              assert candidate_window(title,"unrelated_subject",spoken,i,"illustrative") is None
+              assert candidate_window(title,sub,"actual archival photograph "+spoken,i,"illustrative") is None
+          m=runtime_native_window("Conceptual modern cliffside living room at sunset","modern_cliffside_living_room_at_sunset","modern cliffside living room at sunset",SimpleNamespace(domain="architecture",era="contemporary"),"illustrative",root=root)
+          assert "CC0 Poly Haven qwantani_sunset" in m["media"] and "ambientCG" in m["media"]
+          print("CASA_EXPLICIT_CC0_MEDIA_PROVENANCE_PASS")
+          w=runtime_native_window("Fictional turquoise lagoon pavilions","fictional_turquoise_lagoon_pavilions","fictional turquoise lagoon pavilions",SimpleNamespace(domain="fantasy",era="timeless"),"illustrative",root=root)
+          assert "regenerated from exact licensed code" in w["media"] and "no imported models" in w["media"]
+          print("WATER_WORLD_REGENERATED_MODEL_PROVENANCE_PASS")
+          m=runtime_native_window("Ishtar Gate reconstruction","ishtar_gate_reconstruction","Ishtar Gate",SimpleNamespace(domain="history",era="ancient"),"illustrative",root=root)
+          assert "CC0 Poly Haven" in m["media"] and "no reference photos" in m["media"]
+          print("BABYLON_EXPLICIT_CC0_MEDIA_PROVENANCE_PASS")
+          i=SimpleNamespace(domain="space",era="timeless")
+          title="Voyager 1"; subject="saturn_ring_structures"; spoken="Saturn rings"
+          for a in ("observed","illustrative"):
+              x=runtime_native_window(title,subject,spoken,i,a,root=root)
+              assert x and x["id"]==ids[24] and "not observation" in x["media"]
+          assert candidate_window(title,subject,spoken,i,"negated") is None
+          assert candidate_window(title,subject,"actual photograph of Saturn rings",i,"illustrative") is None
+          assert candidate_window(title,"uranus_rings",spoken,i,"illustrative") is None
+          assert candidate_window("Ancient Egypt",subject,spoken,i,"illustrative") is None
+          print("RING_EXPLANATORY_OBSERVED_AND_ILLUSTRATIVE_GUARDS_PASS")
+          d=runtime_native_window("Illustrative East Asian mythological dragon","east_asian_mythological_dragon","East Asian mythological dragon",SimpleNamespace(domain="mythology",era="timeless"),"illustrative",root=root)
+          assert "regenerated from licensed source" in d["media"] and "no imported models" in d["media"]
+          print("DRAGON_REGENERATED_PROVENANCE_PASS")
+          c=runtime_native_window("Fictional Gothic castle","fictional_gothic_castle","Gothic castle",SimpleNamespace(domain="architecture",era="medieval"),"illustrative",root=root)
+          assert "regenerated from licensed procedural source" in c["media"] and "no imported models" in c["media"]
+          print("CASTLE_REGENERATED_PROVENANCE_PASS")
+          c=runtime_native_window("Fictional modern waterfront city","fictional_modern_waterfront_city","modern waterfront city",SimpleNamespace(domain="architecture",era="contemporary"),"illustrative",root=root)
+          assert "regenerated from source" in c["media"] and "No imported models" in c["media"]
+          print("CITY_REGENERATED_PROVENANCE_PASS")
+          print("TWENTY_ONE_NEW_SOURCE_BUNDLES_VERIFIED=21")
+          print("TWENTY_EIGHT_REGISTERED_SOURCE_SCENES_VERIFIED=28")
+          print("NEW_CUE_GUARDS_PASS=106")
+          PY
