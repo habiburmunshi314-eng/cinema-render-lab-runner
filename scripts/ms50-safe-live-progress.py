@@ -36,6 +36,10 @@ def safe_line(line):
   if 1<=done<=total<=5000 and 1<=phase<=62:return f"Phase {phase}: visual {done}/{total} verified"
  m=re.fullmatch(r"\[MS50_PROGRESS\] (restored_voice|preserved_voice)=([0-9]{1,2})",line)
  if m and 1<=int(m[2])<=62:return f"Saved main voice: {int(m[2])} WAVs rechecked; no main TTS"
+ m=re.fullmatch(r"\[MS50_PROGRESS\] depth_asset=([0-9]{1,3}):([0-9]{1,3})",line)
+ if m:
+  done,total=map(int,m.groups())
+  if 1<=done<=total<=180:return f"Exact cue depth visual {done}/{total} verified"
  m=re.fullmatch(r"\[MS50_PROGRESS\] restored_aux=([0-9]{1,2})",line)
  if m and 1<=int(m[1])<=62:return f"Saved level audio: {int(m[1])} WAVs rechecked; no auxiliary TTS"
  m=re.fullmatch(r"\[TIMED_CUE_(VALIDATION|REVIEW)_RETRY\] ([1-5])",line)
