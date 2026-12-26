@@ -2,16 +2,16 @@ name: UD30 short silent visual qualification standalone procedural terrain
 run-name: "UD30 quick visuals #${{ github.run_number }}"
 on:
   push:
-    branches: ["lab-ud30-terrain-proof"]
+    branches: ["lab-ud30-infinite-terrain-fiveframe"]
     paths: [".github/workflows/ud30-quick-proof.yml"]
 permissions:
   contents: read
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: '62e7eeaa58ff29943088c53650a94aeef7338d94'
+  LAB_REF: '17b95096d9008147d52c1494c505a7db4ff9515c'
 jobs:
   private_stage:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-terrain-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify two procedural terrain camera scenes' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-infinite-terrain-fiveframe' && github.event_name == 'push' && github.event.head_commit.message == 'Test five native infinite terrain landscape frames' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -30,8 +30,7 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - id: procedural-terrain-finite
-          - id: procedural-terrain-mini
+          - id: procedural-terrain-infinite
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,6 +61,7 @@ jobs:
           assert p["version"]=="2.0.0" and p["license"]=="MIT"
           assert not any(f.suffix.lower() in {".mp3",".wav",".ogg",".m4a",".mp4",".webm",".glb",".gltf",".jpg",".png",".hdr"} for f in Path("node_modules/procedural-terrains").rglob("*") if f.is_file()),"Unexpected bundled media"
           info=json.loads(Path("package-lock.json").read_text())["packages"]["node_modules/procedural-terrains"]
+          assert info["integrity"]=="sha512-dmsO8jqQR5poSH4rmta6az9+JynRPxoaP3E9T38wLPiYVvrXd0QtXn17t8cbsNEDDX6zBNpl7OVNvq2o6XcKow=="
           Path("package-proof.json").write_text(json.dumps({"version":p["version"],"integrity":info.get("integrity"),"license_blob":"7e782edcfedf8078e639f2803a153306530b847d"}))
           PY
           echo "SOURCE_COMMIT=npm:procedural-terrains@2.0.0" >>"$GITHUB_ENV"
@@ -71,8 +71,10 @@ jobs:
           cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-terrain-scene.mjs" main.mjs
           cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-terrain-capture.mjs" capture.mjs
           printf '%s' '<!doctype html><html><head><style>html,body,canvas{margin:0;width:100%;height:100%;display:block;overflow:hidden}</style></head><body><canvas></canvas><script type="module" src="/main.mjs"></script></body></html>' > index.html
+          mkdir -p public/assets
+          if [ -d node_modules/procedural-terrains/dist/assets ]; then cp -a node_modules/procedural-terrains/dist/assets/. public/assets/; fi
           echo "ROOT_MIT_VERIFIED=$ID"
-      - name: Actual ten-frame silent 1080p native procedural visual test
+      - name: Actual five-frame silent 1080p native procedural visual test
         env:
           ID: ${{ matrix.id }}
         run: |
@@ -127,10 +129,10 @@ jobs:
           set -euo pipefail
           umask 077
           repo=habiburmunshi314-eng/content-factory-lab
-          branch=lab-ud30-terrain-proof
+          branch=lab-ud30-infinite-terrain-fiveframe
           [ "$(gh api "repos/$repo" --jq '.private')" = true ]
           [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
-          for id in procedural-terrain-finite procedural-terrain-mini; do
+          for id in procedural-terrain-infinite; do
             for type in proof preview capture-log; do
               file="$RUNNER_TEMP/$id-$type"
               if bash runner_tools/scripts/ms50-private-exchange.sh get "$id-$type" "$file" >/dev/null 2>&1; then

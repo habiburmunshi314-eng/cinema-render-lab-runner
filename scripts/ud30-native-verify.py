@@ -18,7 +18,7 @@ if thumbs:
     for n,x in enumerate(thumbs):sheet.paste(x,((n%5)*384,(n//5)*216))
     sheet.save(p/"proof.jpg",quality=80)
 r=json.loads((p/"browser.json").read_text()) if (p/"browser.json").exists() else json.loads((p/"error.json").read_text()) if (p/"error.json").exists() else {}
-ok=len(files)==10 and all(x==(1920,1080) for x in dimensions) and min(std)>3 and max(motion)>.12 and not r.get("error")
+ok=len(files)==5 and not r.get('errors') and all(x==(1920,1080) for x in dimensions) and min(std)>3 and max(motion)>.12 and not r.get("error")
 r.update(id=os.environ["ID"],status="VISUAL_MOTION_CANDIDATE" if ok else "HOLD",actual_frames=len(files),motion=motion,nonblank_std=std,dimensions=dimensions,source_commit=os.environ["SOURCE_COMMIT"],license_blob=os.environ["LICENSE_BLOB"],repository=os.environ["SOURCE_REPO"])
 (p/"proof.json").write_text(json.dumps(r,indent=2))
 print(("QUICK_PROOF_PASS=" if ok else "QUICK_PROOF_HOLD=")+r["id"]+":"+str(len(files)))
