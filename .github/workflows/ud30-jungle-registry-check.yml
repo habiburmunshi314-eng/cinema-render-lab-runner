@@ -1,0 +1,58 @@
+name: Verify ten new licensed Lab bundles and exact routing
+on:
+  push:
+    branches: ["lab-ud30-jungle-registry-check"]
+    paths: [".github/workflows/ud30-jungle-registry-check.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-jungle-registry-check' && github.event.head_commit.message == 'Verify ten actual qualified source bundles and scene guards' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: 'e504332b0cea9e40e969afb5ec45930cba95e8ef'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Actual source integrity and exact cue test
+        run: |
+          set -euo pipefail
+          python3 -m py_compile engine_v72/ms50_native_cue_windows.py engine_v72/v13_multistyle_50_bridge.py
+          python3 - <<'PY'
+          from pathlib import Path
+          from types import SimpleNamespace
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source,runtime_native_window,candidate_window
+          root=Path("style_engine_50")
+          ids=["ud30-navis-flooded-cathedral-exact","ud30-room-at-dawn-exact","ud30-open-water-sunset-exact","ud30-monolith-observatory-exact","ud30-monolith-temple-exact","ud30-horsetail-waterfall-exact","ud30-sakura-canopy-exact","ud30-nightscape-cloud-sea-exact","ud30-coastal-shore-exact","ud30-coastal-breaker-exact","ud30-blackhole-raymarch-exact","ud30-jungle-canopy-exact","ud30-jungle-ruins-exact"]
+          for id in ids:
+              row=next(x for x in WINDOWS if x["id"]==id)
+              assert verified_native_source(row,root),f"Digest mismatch: {id}"
+          cases=[
+            ("Conceptual open ocean at sunset","open_ocean_at_sunset","open ocean at sunset","maritime","timeless",ids[2]),
+            ("Fictional drowned observatory","fictional_drowned_observatory","drowned observatory","architecture","unknown",ids[3]),
+            ("Fictional inverted temple","fictional_inverted_temple","inverted temple","architecture","unknown",ids[4]),
+            ("Conceptual snowy granite cliff waterfall","snowy_granite_cliff_waterfall","snowy granite cliff waterfall","nature","timeless",ids[5]),
+            ("Conceptual blooming cherry blossom canopy","cherry_blossom_tree_canopy","cherry blossom tree canopy","nature","timeless",ids[6]),
+            ("Conceptual moonlit cloud sea","moonlit_cloud_sea","moonlit cloud sea","nature","timeless",ids[7]),
+            ("Conceptual rocky shoreline waves","rocky_shoreline_waves","rocky shoreline waves","nature","timeless",ids[8]),
+            ("Conceptual breaking coastal swells","breaking_coastal_swells","breaking coastal swells","maritime","timeless",ids[9]),
+            ("Conceptual Schwarzschild black hole","schwarzschild_black_hole","Schwarzschild black hole","space","timeless",ids[10]),
+            ("Conceptual tropical jungle trail","tropical_jungle_trail","tropical jungle trail","nature","timeless",ids[11]),
+            ("Fictional overgrown jungle ruins","overgrown_jungle_ruins","overgrown jungle ruins","architecture","unknown",ids[12]),
+          ]
+          for title,sub,spoken,domain,era,expected in cases:
+              i=SimpleNamespace(domain=domain,era=era)
+              r=runtime_native_window(title,sub,spoken,i,"illustrative",root=root)
+              assert r and r["id"]==expected,expected
+              assert candidate_window(title,sub,spoken,i,"observed") is None
+              assert candidate_window(title,"unrelated_subject",spoken,i,"illustrative") is None
+              assert candidate_window(title,sub,"actual archival photograph "+spoken,i,"illustrative") is None
+          print("TEN_NEW_SOURCE_BUNDLES_VERIFIED=10")
+          print("THIRTEEN_REGISTERED_SOURCE_SCENES_VERIFIED=13")
+          print("NEW_CUE_GUARDS_PASS=44")
+          PY
