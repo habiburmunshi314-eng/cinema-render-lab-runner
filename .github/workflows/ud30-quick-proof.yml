@@ -1,17 +1,17 @@
-name: UD30 short silent visual qualification Sakura corrected source lock five-frame
+name: UD30 short silent visual qualification Jungle Trail medium native five-frame
 run-name: "UD30 quick visuals #${{ github.run_number }}"
 on:
   push:
-    branches: ["lab-ud30-sakura-fiveframe-proof"]
+    branches: ["lab-ud30-jungle-fiveframe-proof"]
     paths: [".github/workflows/ud30-quick-proof.yml"]
 permissions:
   contents: read
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: '156c06e2d01ac4e59a36ab3405ea2aacf1165454'
+  LAB_REF: '2b54829cc6089296b0c044e231fcb56d6166670f'
 jobs:
   private_stage:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-sakura-fiveframe-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify five Sakura procedural landscape frames' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-jungle-fiveframe-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify five native jungle and ruin frames' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -30,11 +30,14 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - id: sakura-realm
-            repo: Leonxlnx/sakura-realm
-            license: 48a2f6640b81ff8eca9ce7f6a96337692713ef5b
-            three: '0.180.0'
-            query: ''
+          - id: jungle-canopy
+            repo: StarKnightt/jungle-trail
+            license: 283e3a012588b7e6650a0b46bae703f470d8cf71
+            three: '0.170.0'
+          - id: jungle-ruins
+            repo: StarKnightt/jungle-trail
+            license: 283e3a012588b7e6650a0b46bae703f470d8cf71
+            three: '0.170.0'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,8 +58,8 @@ jobs:
           umask 077
           git clone --depth 1 --filter=blob:none --no-checkout "https://github.com/$SOURCE_REPO.git" "$RUNNER_TEMP/visual-source" >"$RUNNER_TEMP/clone.log" 2>&1
           cd "$RUNNER_TEMP/visual-source"
-          git sparse-checkout set --no-cone '/LICENSE' '/index.html' '/*.js' '/*.css' '/src/**/*.js' '/src/**/*.css' '/src/**/*.glsl' '/src/**/*.ts' '/src/**/*.json' '/src/**/*.vert' '/src/**/*.frag' '/src/**/*.wasm' '/shaders/**/*.glsl' '/vendor/**/*.js' '/initial-state.bin.gz' '/public/index.html' '/public/style.css' '/public/bake/gi.bin'
-          want=4dd670e9ccbf7dba6a72462288fd8111021b3006
+          git sparse-checkout set --no-cone '/LICENSE' '/index.html' '/*.js' '/*.css' '/src/**/*.js' '/src/**/*.css' '/src/**/*.glsl' '/src/**/*.ts' '/src/**/*.json' '/src/**/*.vert' '/src/**/*.frag' '/src/**/*.wasm' '/shaders/**/*.glsl' '/vendor/**/*.js' '/initial-state.bin.gz' '/public/index.html' '!/src/audio/**' '/public/style.css' '/public/bake/gi.bin'
+          want=89820b205d515dbbc1fc084b532d5d7e289ab5b1
           if [ "$(git rev-parse HEAD)" != "$want" ]; then git fetch --depth 1 --filter=blob:none origin "$want" >>"$RUNNER_TEMP/clone.log" 2>&1; fi
           git checkout --detach "$want" >>"$RUNNER_TEMP/clone.log" 2>&1
           [[ "$(git hash-object LICENSE)" == "$EXPECTED_LICENSE" ]]
@@ -66,44 +69,40 @@ jobs:
           echo "SOURCE_REPO=$SOURCE_REPO" >>"$GITHUB_ENV"
           [ -f index.html ] || [ -f public/index.html ]
           echo "ROOT_MIT_VERIFIED=${{ matrix.id }}"
-      - name: Pin original package-lock compatible dependencies
+      - name: Pin source Three version and local capture tools
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/quick-tools" "$RUNNER_TEMP/quick-output"
           cd "$RUNNER_TEMP/quick-tools"
           npm init -y >/dev/null
-          npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@0.180.0 n8ao@1.10.3 postprocessing@6.39.4 vite@6.4.3 >"$RUNNER_TEMP/install.log" 2>&1
+          npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@0.170.0 >"$RUNNER_TEMP/install.log" 2>&1
           python3 -m pip install -q Pillow numpy
-          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-sakura-fiveframe.mjs" capture.mjs
-      - name: Capture five actual silent CPU native 1080p frames
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-jungle-fiveframe.mjs" capture.mjs
+      - name: Actual five-frame source-native jungle view
         env:
           ID: ${{ matrix.id }}
           UD30_FRAME_COUNT: "5"
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/visual-source"
-          ln -s "$RUNNER_TEMP/quick-tools/node_modules" node_modules
+          ln -s "$RUNNER_TEMP/quick-tools/node_modules" dependencies
           python3 - <<'PY'
           from pathlib import Path
+          p=Path("index.html");s=p.read_text().replace("https://cdn.jsdelivr.net/npm/three@0.170.0/","/dependencies/three/");p.write_text(s)
           p=Path("src/main.js");s=p.read_text()
-          for line in ["import { inject as injectAnalytics } from '@vercel/analytics';","injectAnalytics({ mode: import.meta.env.DEV ? 'development' : 'production' });"]:
-              assert s.count(line)==1
-              s=s.replace(line,"")
-          old="  requestAnimationFrame((t) => {\n    last = t;\n    frame(t);\n  });"
-          assert s.count(old)==1
-          s=s.replace(old,"")
+          old="import { Ambience } from './audio/engine.js';";assert s.count(old)==1;s=s.replace(old,"")
+          a=s.index("    this.ambience = new Ambience({");b=s.index("    });",a)+len("    });")
+          s=s[:a]+"    this.ambience = {setWaterfallPosition(){},update(){},setPaused(){},dispose(){}};"+s[b:]
+          old="      antialias: false,";assert s.count(old)==1;s=s.replace(old,old+"\n      preserveDrawingBuffer: true,")
           p.write_text(s)
-          p=Path("src/core/engine.js");s=p.read_text();assert s.count("preserveDrawingBuffer: false")==1;p.write_text(s.replace("preserveDrawingBuffer: false","preserveDrawingBuffer: true"))
-          p=Path("src/core/quality.js");s=p.read_text();assert s.count("renderScale: 0.9,")==1;p.write_text(s.replace("renderScale: 0.9,","renderScale: 1.0,").replace("pixelBudget: 1.75e6","pixelBudget: 2.15e6"))
           PY
-          printf '%s' 'export default {server:{host:"127.0.0.1",port:8080,strictPort:true,hmr:false}};' > "$RUNNER_TEMP/sakura-vite.mjs"
-          node node_modules/vite/bin/vite.js --config "$RUNNER_TEMP/sakura-vite.mjs" --host 127.0.0.1 --port 8080 >"$RUNNER_TEMP/serve.log" 2>&1 &
+          python3 -m http.server 8080 --bind 127.0.0.1 >"$RUNNER_TEMP/serve.log" 2>&1 &
           srv=$!; trap 'kill "$srv" 2>/dev/null || true' EXIT
           for attempt in {1..30}; do if curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null; then break; fi; sleep 1; done
           curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null
           export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
           cd "$RUNNER_TEMP/quick-tools"
-          timeout 420 node capture.mjs "$RUNNER_TEMP/quick-output" "$ID" >"$RUNNER_TEMP/capture.log" 2>&1 || true
+          timeout 480 node capture.mjs "$RUNNER_TEMP/quick-output" "$ID" >"$RUNNER_TEMP/capture.log" 2>&1 || true
           python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-native-verify5.py" "$RUNNER_TEMP/quick-output" >>"$RUNNER_TEMP/capture.log" 2>&1
           grep -E '^QUICK_PROOF_(PASS|HOLD)=[a-z-]+:[0-9]+$' "$RUNNER_TEMP/capture.log"
           kill "$srv" 2>/dev/null || true
@@ -142,10 +141,10 @@ jobs:
           set -euo pipefail
           umask 077
           repo=habiburmunshi314-eng/content-factory-lab
-          branch=lab-ud30-sakura-fiveframe-proof
+          branch=lab-ud30-jungle-fiveframe-proof
           [ "$(gh api "repos/$repo" --jq '.private')" = true ]
           [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
-          for id in sakura-realm; do
+          for id in jungle-canopy jungle-ruins; do
             for type in proof preview capture-log; do
               file="$RUNNER_TEMP/$id-$type"
               if bash runner_tools/scripts/ms50-private-exchange.sh get "$id-$type" "$file" >/dev/null 2>&1; then
