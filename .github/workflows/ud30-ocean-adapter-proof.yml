@@ -3,7 +3,7 @@ run-name: "Open Water sunset adapter short test #${{ github.run_number }}"
 
 on:
   push:
-    branches: ["lab-ud30-ocean-adapter-proof"]
+    branches: ["lab-ud30-ocean-adapter-fixed"]
     paths: [".github/workflows/ud30-ocean-adapter-proof.yml"]
 
 permissions:
@@ -43,7 +43,7 @@ env:
 
 jobs:
   ocean_adapter:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-ocean-adapter-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Verify Open Water sunset silent Lab adapter in ten frames' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-ocean-adapter-fixed' && github.event_name == 'push' && github.event.head_commit.message == 'Verify exact sunset cue in silent Open Water adapter' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -123,7 +123,7 @@ jobs:
           umask 077
           cd style_engine_50
           mkdir -p _case_assets
-          printf '%s' '{"caseTitle":"Conceptual modern bedocean at dawn","cueSubject":"modern_bedocean_at_dawn","cueAssertion":"illustrative","photos":[],"nativeSlot":false,"documentary":true}' > _case_assets/ocean-proof.json
+          printf '%s' '{"caseTitle":"Conceptual open ocean at sunset","cueSubject":"open_ocean_at_sunset","cueAssertion":"illustrative","photos":[],"nativeSlot":false,"documentary":true}' > _case_assets/ocean-proof.json
           export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
           timeout 600 node core/render/render-video.mjs ud30-open-water-sunset --fps 30 --clip-start 0 --clip-end 0.3333333333333333 --duration 0.3333333333333333 --documentary --payload /_case_assets/ocean-proof.json --workers 1 --out "$RUNNER_TEMP/ocean-proof.mp4" > "$RUNNER_TEMP/ocean-proof.log" 2>&1
       - name: Verify real frames and save preview
@@ -170,7 +170,7 @@ jobs:
             bash runner_tools/scripts/ms50-private-exchange.sh put ocean-adapter-preview "$RUNNER_TEMP/ocean-proof.jpg"
             bash runner_tools/scripts/ms50-private-exchange.sh put ocean-adapter-motion "$RUNNER_TEMP/ocean-proof.mp4"
             repo=habiburmunshi314-eng/content-factory-lab
-            branch=lab-ud30-ocean-adapter-proof
+            branch=lab-ud30-ocean-adapter-fixed
             [ "$(gh api "repos/$repo" --jq '.private')" = true ]
             [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
             (
