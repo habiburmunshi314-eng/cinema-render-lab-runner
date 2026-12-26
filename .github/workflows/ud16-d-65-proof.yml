@@ -10,10 +10,10 @@ concurrency:
   cancel-in-progress: false
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: '83b51ea64880a460cb4ecde921d3da506477807e'
+  LAB_REF: '45fe254ed4d674553eb0478d1cc5804ecbb40de3'
 jobs:
   proof:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-d-65-proof-run' && github.event.head_commit.message == 'Verify UD16 number 65 silent conceptual galaxy collision five frames' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-d-65-proof-run' && github.event.head_commit.message == 'Verify UD16 number 65 documentary cue bound five frames' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -77,7 +77,13 @@ jobs:
           mkdir -p _case_assets
           printf '%s' '{"caseTitle":"Conceptual galaxy collision","cueSubject":"conceptual_galaxy_collision","cueAssertion":"illustrative","photos":[],"nativeSlot":false,"documentary":true}' > _case_assets/collide-proof.json
           export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
-          timeout 350 node core/render/render-video.mjs ud16-collide-galaxies --fps 30 --clip-start 0 --clip-end 0.16666666666666666 --duration 0.16666666666666666 --documentary --payload /_case_assets/collide-proof.json --workers 1 --out "$RUNNER_TEMP/collide-proof.mp4" > "$RUNNER_TEMP/collide-proof.log" 2>&1
+          timeout 350 node core/render/render-video.mjs ud16-collide-galaxies --fps 30 --clip-start 0 --clip-end 0.16666666666666666 --duration 0.16666666666666666 --documentary --payload /_case_assets/collide-proof.json --workers 1 --out "$RUNNER_TEMP/collide-proof.mp4" > "$RUNNER_TEMP/collide-proof.log" 2>&1 || { python3 - "$RUNNER_TEMP/collide-proof.log" <<'PY'
+          import re,sys
+          x=open(sys.argv[1]).read()
+          for term in ["READY wait failed","documentary payload/photo decoding failed","documentary visual preflight","Cannot read properties of undefined","is not a function","does not provide an export","SyntaxError","TypeError","ReferenceError","ERR_MODULE_NOT_FOUND","TimeoutError","Error:"]:
+              if term in x: print("NATIVE_RENDER_DIAGNOSTIC="+term)
+          PY
+            exit 1; }
       - name: Independently inspect actual frames
         working-directory: private_lab
         run: |
