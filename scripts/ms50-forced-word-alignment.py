@@ -6,7 +6,17 @@ def text_tokens(s):
     chars=[c if c.isalnum() or unicodedata.category(c).startswith("M") else " " for c in unicodedata.normalize("NFKC",str(s)).casefold()]
     return "".join(chars).split()
 
+MEDIUM_ID="Systran/faster-whisper-medium"
+MEDIUM_REV="08e178d48790749d25932bbc082711ddcfdfbc4f"
+MEDIUM_SHA256={"config.json":"3622a2ddc41ec0e0fd4e68c13c6830f03b90c38d89aaad184de02c8c642cf807","model.bin":"9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae","tokenizer.json":"fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab","vocabulary.txt":"34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"}
 class AlignmentError(ValueError):pass
+def provision_medium(root):
+    from huggingface_hub import snapshot_download
+    root=Path(root);root.mkdir(parents=True,exist_ok=True)
+    snapshot_download(repo_id=MEDIUM_ID,revision=MEDIUM_REV,allow_patterns=list(MEDIUM_SHA256),local_dir=str(root),token=False)
+    for name,digest in MEDIUM_SHA256.items():
+        with (root/name).open("rb") as f:
+            if hashlib.file_digest(f,"sha256").hexdigest()!=digest:raise RuntimeError("Medium alignment model checksum mismatch")
 
 def validate_alignment(rows,expected,duration):
     if not isinstance(rows,list) or len(rows)<2 or not math.isfinite(duration) or duration<=0:
@@ -52,22 +62,22 @@ def main():
     import importlib.metadata as md
     root=Path(sys.argv[1]);out=Path(sys.argv[2]);model_dir=Path(sys.argv[3])
     out.mkdir(parents=True,exist_ok=True)
-    for name,digest in ASR_SHA256.items():
+    for name,digest in MEDIUM_SHA256.items():
         with (model_dir/name).open("rb") as f:
-            if hashlib.file_digest(f,"sha256").hexdigest()!=digest:raise RuntimeError("ASR model checksum changed")
+            if hashlib.file_digest(f,"sha256").hexdigest()!=digest:raise RuntimeError("ASR medium model checksum changed")
     if md.version("stable-ts")!="2.19.1":raise RuntimeError("Unexpected alignment library version")
     script,models,phases,hashes=restore_complete_voice_checkpoint(root,"6ae6c42708642f93cc1c8dbe048177355b3ede30",out/"audio",expected_phases=9)
     model=stable_whisper.load_faster_whisper(str(model_dir),device="cpu",compute_type="int8",cpu_threads=2,num_workers=1,local_files_only=True)
-    receipt={"version":1,"source_lab_ref":"6ae6c42708642f93cc1c8dbe048177355b3ede30","model_revision":ASR_MODEL_REV,"aligner":"stable-ts-2.19.1-faster-whisper-1.1.1","phases":[]}
+    receipt={"version":1,"source_lab_ref":"6ae6c42708642f93cc1c8dbe048177355b3ede30","model_revision":ASR_MODEL_REV,"aligner":"stable-ts-2.19.1-faster-whisper-1.1.1","additional_model":{"id":MEDIUM_ID,"revision":MEDIUM_REV,"sha256":MEDIUM_SHA256},"phases":[]}
     prior=json.loads(Path(sys.argv[4]).read_text()) if len(sys.argv)>4 else {"phases":[]}
     if prior.get("phases") and (prior.get("source_lab_ref")!=receipt["source_lab_ref"] or prior.get("model_revision")!=receipt["model_revision"]):raise RuntimeError("Prior alignment identity mismatch")
     accepted_prior={x["index"]:x for x in prior.get("phases",[]) if x.get("words")}
     errors=0
     attempts=[
-        ("legacy_long_tokens",dict(token_step=220,fast_mode=True,suppress_silence=False,regroup=False,stream=False)),
-        ("new_long_tokens",dict(aligner="new",token_step=220,fast_mode=True,suppress_silence=False,regroup=False,stream=False)),
-        ("legacy_max_tokens",dict(token_step=0,fast_mode=False,suppress_silence=False,regroup=False,stream=False)),
-        ("new_max_tokens",dict(aligner="new",token_step=0,fast_mode=False,suppress_silence=False,regroup=False,stream=False)),
+        ("medium_max_tokens",dict(token_step=0,fast_mode=False,suppress_silence=False,regroup=False,stream=False)),
+        ("medium_220_tokens",dict(token_step=220,fast_mode=True,suppress_silence=False,regroup=False,stream=False)),
+        ("medium_320_tokens",dict(token_step=320,fast_mode=True,suppress_silence=False,regroup=False,stream=False)),
+        ("medium_160_tokens",dict(token_step=160,fast_mode=False,suppress_silence=False,regroup=False,stream=False)),
     ]
     for idx,ph in enumerate(phases):
         path=Path(ph["wav_path"]);text=ph.get("narration_hindi")
@@ -79,7 +89,7 @@ def main():
             if old.get("voice_binding")!=before or old.get("script_sha256")!=text_binding(text):raise RuntimeError("Previously approved alignment audio/script changed")
             words,stats=validate_alignment(old["words"],text,duration)
             if old.get("stats")!=stats:raise RuntimeError("Previously approved alignment stats changed")
-            receipt["phases"].append({**old,"profile":old.get("profile","prior_legacy")})
+            receipt["phases"].append({**old,"profile":old.get("profile","prior_legacy"),"alignment_model":old.get("alignment_model","Systran/faster-whisper-small")})
             print(f"ALIGN_PHASE_REUSED={idx+1}:{stats['word_count']}",flush=True)
         else:
             last="alignment_runtime"
@@ -88,7 +98,7 @@ def main():
                     result=model.align(str(path),text,language="hi",verbose=None,original_split=False,failure_threshold=.1,**opts)
                     words,stats=validate_alignment(rows_from_result(result),text,duration)
                     if bind_audio(path)!=before:raise AlignmentError("voice_changed")
-                    receipt["phases"].append({"index":idx,"duration":duration,"voice_binding":before,"script_sha256":text_binding(text),"words":words,"stats":stats,"profile":profile})
+                    receipt["phases"].append({"index":idx,"duration":duration,"voice_binding":before,"script_sha256":text_binding(text),"words":words,"stats":stats,"profile":profile,"alignment_model":MEDIUM_ID})
                     print(f"ALIGN_PHASE_PASS={idx+1}:{stats['word_count']}:{stats['median_probability']:.3f}:{stats['end_coverage']:.3f}",flush=True)
                     break
                 except AlignmentError as exc:
@@ -104,4 +114,6 @@ def main():
     print("ALIGN_SAVED_WAVS_UNCHANGED=19",flush=True)
     print(f"ALIGN_RESULT={9-errors}:9",flush=True)
     if errors:raise SystemExit(1)
-if __name__=="__main__":main()
+if __name__=="__main__":
+    if len(sys.argv)==3 and sys.argv[1]=="--provision-medium":provision_medium(sys.argv[2])
+    else:main()
