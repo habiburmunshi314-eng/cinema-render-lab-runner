@@ -1,0 +1,27 @@
+name: MS50 isolated bookend diagnostic
+on:
+  push:
+    branches: ["lab-ms50-bookend-diagnostic-20261226"]
+    paths: [".github/workflows/ms50-bookend-diagnostic.yml"]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-bookend-diagnostic-20261226' && github.event_name == 'push' && github.event.head_commit.message == 'Diagnose Rev14.7 bookends without rendering' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify old private diagnostic and classify only fixed categories
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          LAB_REPO: habiburmunshi314-eng/content-factory-lab
+          LAB_REF: c4c3c67429242495ff0abb268476d95ca5d351e1
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/bookend-old.log" "$RUNNER_TEMP/bookend-transport.log"' EXIT
+          GITHUB_RUN_ID=51845864641 bash scripts/ms50-private-exchange.sh get prep-prep-log "$RUNNER_TEMP/bookend-old.log" >"$RUNNER_TEMP/bookend-transport.log" 2>&1 || { echo 'BOOKEND_DIAGNOSTIC=PRIVATE_TRANSPORT_FAILED'; exit 1; }
+          python3 scripts/ms50-bookend-diagnostic.py "$RUNNER_TEMP/bookend-old.log"
