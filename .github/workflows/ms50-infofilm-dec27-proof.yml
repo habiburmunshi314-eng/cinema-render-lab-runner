@@ -1,0 +1,79 @@
+name: Native InfoFilm illustrations 5-frame proof
+on:
+  push:
+    branches: ["lab-ms50-infofilm-dec27-proof"]
+    paths: [".github/workflows/ms50-infofilm-dec27-proof.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: 'habiburmunshi314-eng/content-factory-lab'
+  LAB_REF: '764b7841443acd37e0abf85ed69d117a2939c835'
+jobs:
+  preview:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-infofilm-dec27-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify original native InfoFilm adapted illustrations in five frames each' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU render tools
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >"$RUNNER_TEMP/info-deps.log" 2>&1
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >>"$RUNNER_TEMP/info-deps.log" 2>&1
+          npm --prefix style_engine_50 ci --ignore-scripts >>"$RUNNER_TEMP/info-deps.log" 2>&1
+          python3 -m pip install -q Pillow >>"$RUNNER_TEMP/info-deps.log" 2>&1
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >>"$GITHUB_ENV"
+          mkdir -p style_engine_50/_case_assets "$RUNNER_TEMP/info-proof"
+          cp diagnostics/dec27-infofilm-fixtures/*.json style_engine_50/_case_assets/
+      - name: Actual five-frame standard renderer and visual proof
+        working-directory: private_lab/style_engine_50
+        run: |
+          set -euo pipefail
+          umask 077
+          for id in hemicycle calendar; do
+            out="$RUNNER_TEMP/info-proof/$id.mp4"
+            node core/render/render-video.mjs ms50-infofilm-native-infographics --aspect 16:9 --fps 30 --duration 0.1666666667 --clip-start 1.8 --clip-end 1.9666666667 --documentary --payload "/_case_assets/$id.json" --workers 1 --out "$out" >"$RUNNER_TEMP/info-$id.log" 2>&1 || { echo "INFOFILM_RENDER_FAILED=$id"; grep -E 'Render failed:|READY|preflight' "$RUNNER_TEMP/info-$id.log" | tail -5 | cut -c1-300; exit 1; }
+            ffprobe -v error -count_frames -show_streams -of json "$out" >"$RUNNER_TEMP/info-proof/$id.json"
+            ffmpeg -y -v error -i "$out" -frames:v 5 "$RUNNER_TEMP/info-proof/$id-%02d.png"
+          done
+          python3 - "$RUNNER_TEMP/info-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          from PIL import Image,ImageChops,ImageStat
+          p=Path(sys.argv[1]);result={};sheet=Image.new('RGB',(1920,720))
+          for row,id in enumerate(('hemicycle','calendar')):
+              rows=json.loads((p/(id+'.json')).read_text())['streams'];assert len(rows)==1
+              r=rows[0];assert r['codec_type']=='video' and r['width']==1920 and r['height']==1080 and r['r_frame_rate']=='30/1' and int(r['nb_read_frames'])==5
+              frames=[Image.open(p/f'{id}-{i:02}.png').convert('RGB') for i in range(1,6)]
+              motion=[round(sum(ImageStat.Stat(ImageChops.difference(a,b)).mean)/3,5) for a,b in zip(frames,frames[1:])]
+              assert min(motion)>0.03,motion
+              for col,i in enumerate((0,2,4)):im=frames[i].resize((640,360));sheet.paste(im,(col*640,row*360))
+              result[id]={'frames':5,'size':[1920,1080],'fps':30,'motion':motion};print('INFOFILM_MOTION_PASS='+id+':'+str(motion))
+          sheet.save(p/'contact.jpg',quality=90);(p/'result.json').write_text(json.dumps(result))
+          PY
+      - name: Save private visual evidence
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          [ "$(gh repo view "$LAB_REPO" --json isPrivate --jq .isPrivate)" = true ]
+          branch="lab-ms50-infofilm-proof-$GITHUB_RUN_ID"
+          gh api --method POST "repos/$LAB_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$LAB_REF" >/dev/null
+          cd "$RUNNER_TEMP/info-proof"
+          for file in result.json contact.jpg; do
+            gh api --method PUT "repos/$LAB_REPO/contents/diagnostics/infofilm-proof/$file" -f message="Private five-frame evidence" -f branch="$branch" -f content="$(base64 -w0 "$file")" >/dev/null
+          done
+          echo INFOFILM_PRIVATE_PROOF_SAVED
