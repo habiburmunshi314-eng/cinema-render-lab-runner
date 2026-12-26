@@ -1,0 +1,191 @@
+name: MS50 corrected fragment acoustic assembly
+run-name: "Corrected fragment acoustic assembly #${{ github.run_number }}"
+
+on:
+  push:
+    branches: ["lab-ms50-corrected-fragment-assembly-20261226"]
+    paths: [".github/workflows/ms50-corrected-fragment-assembly.yml"]
+
+permissions:
+  contents: read
+concurrency:
+  group: ms50-secure-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: '135b143e285ee99829520009f2078511157d2e74'
+  V13_MULTISTYLE_50: '1'
+  MS50_STRICT_3D: '1'
+  MS50_TIMED_SHOTS: '1'
+  MS50_TOPIC_BOOKENDS: '1'
+  MS50_COMPACT_LEVELS: '1'
+  MS50_SHORT_LEVEL_HOOKS: '1'
+  MS50_SHORT_ICEBERG_BRIDGE: '1'
+  MS50_HOOK_3D: '1'
+  MS50_CUE_DEPTH_FALLBACK: '1'
+  MS50_VOICE_ONLY: '1'
+  MS50_FOREGROUND_CUTOUT: '0'
+  MS50_NATURAL_NARRATION: '1'
+  MS50_EVIDENCE_CARDS: '1'
+  MS50_EVIDENCE_REVIEW_BUDGET: '18'
+  MS50_EVIDENCE_SEARCH_BUDGET: '36'
+  MS50_TARGET_CASES: '7'
+  MS50_TARGET_MIN_SECONDS: '420'
+  MS50_TARGET_MAX_SECONDS: '480'
+  MS50_ASR_LANGUAGE: 'hi'
+  MS50_ALIGNMENT_RECEIPT_REQUIRED: '1'
+  MS50_FULL_BOOKEND_CUES: '1'
+  MS50_DEPTH_CONTINUATION_REUSE: '1'
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  prep_master_blind85:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-corrected-fragment-assembly-20261226' && github.event_name == 'push' && github.event.head_commit.message == 'Verify and assemble exact corrected audio fragments' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - name: Checkout public transport only
+        uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - name: Validate pinned dispatch
+        env:
+          CASE_TOPIC: 'Scientific and aviation mysteries: Amelia Earhart, BLC1, Oumuamua, Black Hole Accretion Disks, Voyager 1 Saturn Flyby, Jupiter and Io, Heat Death'
+          MAX_CASES: '7'
+        run: |
+          set -euo pipefail
+          [[ "$LAB_REF" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$MAX_CASES" =~ ^([0-9]|1[0-9]|2[0-5])$ ]]
+          [[ -n "$CASE_TOPIC" && ${#CASE_TOPIC} -le 2048 ]]
+      - name: Create verified private staging release
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh create
+      - name: Retrieve and verify all 19 previous private narration and level WAVs
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          LAB_REPO: habiburmunshi314-eng/content-factory-lab
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_RUN_ID=51901191376 LAB_REF=9574d941842f8e445c06f5f5ca33f9d12d5a2765 bash runner_tools/scripts/ms50-private-exchange.sh get voice-checkpoint "$RUNNER_TEMP/ms50-original-main.tar" >"$RUNNER_TEMP/ms50-resume-transport.log" 2>&1 || { echo 'ORIGINAL_MAIN_TRANSPORT_FAILED'; exit 1; }
+          python3 runner_tools/scripts/ms50-checkpoint-audit.py "$RUNNER_TEMP/ms50-original-main.tar" "$RUNNER_TEMP/ms50-original-main"
+          GITHUB_RUN_ID=51903744205 LAB_REF=6ae6c42708642f93cc1c8dbe048177355b3ede30 bash runner_tools/scripts/ms50-private-exchange.sh get voice-checkpoint "$RUNNER_TEMP/ms50-resume.tar" >"$RUNNER_TEMP/ms50-resume-transport.log" 2>&1 || { echo 'COMPLETE_CHECKPOINT_TRANSPORT_FAILED'; exit 1; }
+          python3 runner_tools/scripts/ms50-complete-voice-audit.py "$RUNNER_TEMP/ms50-resume.tar" "$RUNNER_TEMP/ms50-resume-voice" "$RUNNER_TEMP/ms50-original-main" | tee "$RUNNER_TEMP/ms50-complete-audit.txt"
+          grep -Fxq 'CHECKPOINT_COMPLETE_VERIFIED=9:10:7' "$RUNNER_TEMP/ms50-complete-audit.txt"
+          grep -Fxq 'CHECKPOINT_MAIN_HASH_MATCH=9' "$RUNNER_TEMP/ms50-complete-audit.txt"
+          rm -rf "$RUNNER_TEMP/ms50-original-main" "$RUNNER_TEMP/ms50-original-main.tar" "$RUNNER_TEMP/ms50-resume.tar" "$RUNNER_TEMP/ms50-resume-transport.log"
+      - name: Ephemeral checkout of pinned private Lab
+        uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve verified nine-phase alignment receipt privately
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_RUN_ID=51916135711 LAB_REF=becf4e68eaf474f9ea91d3c922b1eefa06f7198e bash runner_tools/scripts/ms50-private-exchange.sh get alignment-receipt "$RUNNER_TEMP/ms50-alignment-receipt.json"
+      - name: Retrieve accepted cut proof and both privately saved fragment groups
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_RUN_ID=51924492316 LAB_REF=17f2e09407f045dc4ff30a18c6c211373fd03964 bash runner_tools/scripts/ms50-private-exchange.sh get patch-refined-private "$RUNNER_TEMP/ms50-refined-patch.json"
+          GITHUB_RUN_ID=51924363440 LAB_REF=cc870c01b3e2c0eab45562f49719962c48058353 bash runner_tools/scripts/ms50-private-exchange.sh get factual-fragments "$RUNNER_TEMP/ms50-fragments-first.tar"
+          GITHUB_RUN_ID=51924872711 LAB_REF=d5fc409083991df033949b29ac05ce8758d063d7 bash runner_tools/scripts/ms50-private-exchange.sh get factual-fragments "$RUNNER_TEMP/ms50-fragments-last.tar"
+      - name: Install and hash-verify pinned CPU acoustic dependencies
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          umask 077
+          (
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+            python3 -m venv "$RUNNER_TEMP/ms50-align-venv"
+            "$RUNNER_TEMP/ms50-align-venv/bin/python" -m pip install -q --disable-pip-version-check numpy==1.26.4 requests Pillow opencv-python-headless edge-tts json-repair
+            "$RUNNER_TEMP/ms50-align-venv/bin/python" -m pip install -q --disable-pip-version-check torch==2.5.1+cpu torchaudio==2.5.1+cpu --index-url https://download.pytorch.org/whl/cpu
+            "$RUNNER_TEMP/ms50-align-venv/bin/python" -m pip install -q --disable-pip-version-check faster-whisper==1.1.1 huggingface-hub==0.30.2 stable-ts==2.19.1
+            "$RUNNER_TEMP/ms50-align-venv/bin/python" ../runner_tools/scripts/ms50-forced-word-alignment.py --provision-medium "$RUNNER_TEMP/ms50-asr"
+          ) >"$RUNNER_TEMP/ms50-assembly-install.log" 2>&1
+      - name: Verify and merge distinct saved correction clips
+        working-directory: private_lab
+        run: |
+          set -uo pipefail
+          umask 077
+          PYTHONPATH=. "$RUNNER_TEMP/ms50-align-venv/bin/python" -u scripts/ms50-merge-fragment-checkpoints.py "$RUNNER_TEMP/ms50-combined-fragments" "$RUNNER_TEMP/ms50-fragments-first.tar" "$RUNNER_TEMP/ms50-fragments-last.tar" 2>&1 | tee "$RUNNER_TEMP/ms50-fragment-merge.log" | grep --line-buffered -E '^FRAGMENT_MERGE_RESULT=[0-9]+:[0-9]+$'
+          rc=${PIPESTATUS[0]}; if (( rc != 0 )); then exit "$rc"; fi
+          grep -Fxq 'FRAGMENT_MERGE_RESULT=18:18' "$RUNNER_TEMP/ms50-fragment-merge.log"
+      - name: Independently verify actual acoustic word timings of correction clips
+        working-directory: private_lab
+        run: |
+          set -uo pipefail
+          umask 077
+          PYTHONPATH=. "$RUNNER_TEMP/ms50-align-venv/bin/python" -u scripts/ms50-align-corrected-fragments.py "$RUNNER_TEMP/ms50-combined-fragments" "$RUNNER_TEMP/ms50-asr" "$RUNNER_TEMP/ms50-new-alignment" 2>&1 | tee "$RUNNER_TEMP/ms50-fragment-align.log" | grep --line-buffered -E '^FRAGMENT_ALIGN_(PASS=(patch-[0-9]{2}-[0-9]{2}|room-[0-9]{2}):[0-9]+|FAIL=(patch-[0-9]{2}-[0-9]{2}|room-[0-9]{2})|RESULT=[0-9]+:[0-9]+)$'
+          rc=${PIPESTATUS[0]}; if (( rc != 0 )); then exit "$rc"; fi
+      - name: Assemble only if every correction is acoustically verified
+        working-directory: private_lab
+        run: |
+          set -uo pipefail
+          umask 077
+          if ! grep -Fxq 'FRAGMENT_ALIGN_RESULT=18:18' "$RUNNER_TEMP/ms50-fragment-align.log"; then echo ASSEMBLY_DEFERRED_PENDING_ACOUSTIC_PROOF; exit 0; fi
+          PYTHONPATH=. "$RUNNER_TEMP/ms50-align-venv/bin/python" -u scripts/ms50-assemble-corrected-voice.py "$RUNNER_TEMP/ms50-resume-voice" "$RUNNER_TEMP/ms50-alignment-receipt.json" "$RUNNER_TEMP/ms50-refined-patch.json" "$RUNNER_TEMP/ms50-combined-fragments" "$RUNNER_TEMP/ms50-new-alignment/fragment-alignment-receipt.json" "$RUNNER_TEMP/ms50-assembled" 2>&1 | tee "$RUNNER_TEMP/ms50-assembly.log" | grep --line-buffered -E '^ASSEMBLY_(PHASE_PASS=[1-9]:[0-9]+|ORIGINAL_WAVS_UNCHANGED=19|RESULT=9:19)$'
+          rc=${PIPESTATUS[0]}; if (( rc != 0 )); then echo ASSEMBLY_RUNTIME_BLOCKED; exit "$rc"; fi
+          grep -Fxq 'ASSEMBLY_RESULT=9:19' "$RUNNER_TEMP/ms50-assembly.log"
+      - name: Save acoustic proof and assembled checkpoint privately
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for f in ms50-assembly-install ms50-fragment-merge ms50-fragment-align ms50-assembly; do
+            if [ -f "$RUNNER_TEMP/$f.log" ]; then
+              python3 runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/$f.log" "$RUNNER_TEMP/$f.redacted.log"
+              bash runner_tools/scripts/ms50-private-exchange.sh put "$f-log" "$RUNNER_TEMP/$f.redacted.log"
+            fi
+          done
+          root="$RUNNER_TEMP/ms50-new-alignment"
+          for f in fragment-alignment-receipt fragment-alignment-trace; do
+            if [ -s "$root/$f.json" ]; then bash runner_tools/scripts/ms50-private-exchange.sh put "$f" "$root/$f.json"; fi
+          done
+          root2="$RUNNER_TEMP/ms50-assembled"
+          if [ -s "$root2/voice-checkpoint/voice_checkpoint.json" ] && [ -s "$root2/alignment-receipt.json" ]; then
+            tar -C "$root2/voice-checkpoint" -cf "$RUNNER_TEMP/ms50-assembled-voice.tar" .
+            bash runner_tools/scripts/ms50-private-exchange.sh put voice-checkpoint "$RUNNER_TEMP/ms50-assembled-voice.tar"
+            bash runner_tools/scripts/ms50-private-exchange.sh put alignment-receipt "$root2/alignment-receipt.json"
+            bash runner_tools/scripts/ms50-private-exchange.sh put assembly-proof "$root2/assembly-private-proof.json"
+            echo ASSEMBLED_CHECKPOINT_PRIVATE_SAVED
+          fi
+          repo=habiburmunshi314-eng/content-factory-lab
+          branch=lab-ms50-corrected-fragment-assembly-20261226
+          [ "$(gh api "repos/$repo" --jq '.private')" = true ] || exit 1
+          [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = 135b143e285ee99829520009f2078511157d2e74 ] || exit 1
+          trace="$root/fragment-alignment-trace.json"
+          [ -s "$trace" ] || exit 0
+          python3 - "$trace" "$RUNNER_TEMP" "$branch" <<'PY2'
+          import sys,json,base64
+          from pathlib import Path
+          for item in json.loads(Path(sys.argv[1]).read_text()):
+              import re
+              ident=item["id"];assert re.fullmatch(r"patch-\d{2}-\d{2}|room-\d{2}",ident)
+              raw=json.dumps(item,ensure_ascii=False).encode();assert len(raw)<500000
+              Path(sys.argv[2],f"align-payload-{ident}.json").write_text(json.dumps({"message":"Save private fragment acoustic diagnostic","branch":sys.argv[3],"content":base64.b64encode(raw).decode()}))
+          PY2
+          for p in "$RUNNER_TEMP"/align-payload-*.json; do
+            [ -f "$p" ] || continue
+            id=${p##*align-payload-};id=${id%.json}
+            gh api -X PUT "repos/$repo/contents/diagnostics/fragment-align-$id.json" --input "$p" >"$RUNNER_TEMP/align-private-result.json" 2>&1 || exit 1
+            rm -f "$p" "$RUNNER_TEMP/align-private-result.json"
+            echo "FRAGMENT_PRIVATE_TRACE=$id"
+          done
