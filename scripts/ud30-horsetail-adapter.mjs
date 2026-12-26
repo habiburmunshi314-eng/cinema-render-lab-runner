@@ -1,0 +1,14 @@
+import {Firefall} from './horsetail.js';
+const q=new URLSearchParams(location.search),payload=q.get("payload");
+if(!payload||!payload.startsWith("/_case_assets/")||payload.includes(".."))throw Error("Exact cue required");
+const resp=await fetch(payload);if(!resp.ok)throw Error("Missing cue");
+const meta=await resp.json();
+if(!["snowy_granite_cliff_waterfall","winter_granite_cliff_waterfall"].includes(meta.cueSubject)||meta.cueAssertion!=="illustrative"||(meta.photos||[]).length||meta.nativeSlot)throw Error("Unsupported waterfall cue");
+window.__CASE_META__=meta;window.__CASE_IMAGES__=[];
+const scene=new Firefall(document.querySelector("canvas"),true);
+await scene.init(null);scene.resize(1920,1080);
+const note=document.createElement("div");note.textContent="CONCEPTUAL WINTER CLIFF WATERFALL · NOT ARCHIVAL";
+Object.assign(note.style,{position:"fixed",left:"3%",bottom:"3%",color:"#fff",background:"rgba(0,0,0,.48)",padding:"8px 12px",font:"600 19px Arial,sans-serif",zIndex:"999"});document.body.appendChild(note);
+window.DUR=4.9;window.EXPLAINER_META={id:"ud30-horsetail-waterfall",duration:4.9,fps:30};
+window.seekTo=t=>{if(!Number.isFinite(t)||t<0||t>4.9)throw Error("Bad seek");const result=scene.draw(2.5+t);scene.renderer.getContext().finish();return result};
+await window.seekTo(0);window.READY=true;
