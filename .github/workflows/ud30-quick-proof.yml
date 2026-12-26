@@ -1,8 +1,8 @@
-name: UD30 short silent visual qualification contextual Cheoma village
+name: UD30 short silent visual qualification Monolith source views
 run-name: "UD30 quick visuals #${{ github.run_number }}"
 on:
   push:
-    branches: ["lab-ud30-cheoma-village-proof"]
+    branches: ["lab-ud30-monolith-native-recheck"]
     paths: [".github/workflows/ud30-quick-proof.yml"]
 permissions:
   contents: read
@@ -11,7 +11,7 @@ env:
   LAB_REF: '85d253483d9793aa9379805d9b97a612be62a338'
 jobs:
   private_stage:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-cheoma-village-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify contextual Joseon village cinematic view' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-monolith-native-recheck' && github.event_name == 'push' && github.event.head_commit.message == 'Qualify distinct Monolith source views' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +30,14 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - id: cheoma-village
+          - id: monolith-observatory
+            repo: Leonxlnx/monolithwilds
+            license: 1b61a70be020adabc5c306d0609f53c60f417f6f
+            three: '0.186.0'
+          - id: monolith-temple
+            repo: Leonxlnx/monolithwilds
+            license: 1b61a70be020adabc5c306d0609f53c60f417f6f
+            three: '0.186.0'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,53 +49,67 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Pin standalone MIT package and verify licence before visual test
+      - name: Checkout only visual source and recheck exact MIT license
         env:
-          ID: ${{ matrix.id }}
+          SOURCE_REPO: ${{ matrix.repo }}
+          EXPECTED_LICENSE: ${{ matrix.license }}
         run: |
           set -euo pipefail
           umask 077
+          git clone --depth 1 --filter=blob:none --no-checkout "https://github.com/$SOURCE_REPO.git" "$RUNNER_TEMP/visual-source" >"$RUNNER_TEMP/clone.log" 2>&1
+          cd "$RUNNER_TEMP/visual-source"
+          git sparse-checkout set --no-cone '/LICENSE' '/index.html' '/*.js' '/*.css' '/src/**/*.js' '/src/**/*.css' '/src/**/*.glsl' '/src/**/*.ts' '/src/**/*.json' '/src/**/*.vert' '/src/**/*.frag' '/shaders/**/*.glsl' '!/src/audio/**'
+          want=02dbcd3e790c21861dfecb47f4d9e23cccee35ec
+          if [ "$(git rev-parse HEAD)" != "$want" ]; then git fetch --depth 1 --filter=blob:none origin "$want" >>"$RUNNER_TEMP/clone.log" 2>&1; fi
+          git checkout --detach "$want" >>"$RUNNER_TEMP/clone.log" 2>&1
+          [[ "$(git hash-object LICENSE)" == "$EXPECTED_LICENSE" ]]
+          grep -qi 'permission is hereby granted' LICENSE
+          echo "SOURCE_COMMIT=$(git rev-parse HEAD)" >>"$GITHUB_ENV"
+          echo "LICENSE_BLOB=$EXPECTED_LICENSE" >>"$GITHUB_ENV"
+          echo "SOURCE_REPO=$SOURCE_REPO" >>"$GITHUB_ENV"
+          test -f index.html
+          echo "ROOT_MIT_VERIFIED=${{ matrix.id }}"
+      - name: Local pinned Vite and source-only render tools
+        env:
+          ID: ${{ matrix.id }}
+          THREE_VERSION: ${{ matrix.three }}
+        run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/quick-tools" "$RUNNER_TEMP/quick-output"
           cd "$RUNNER_TEMP/quick-tools"
           npm init -y >/dev/null
-          npm install --ignore-scripts --no-audit --no-fund cheoma@0.1.0 three@0.185.1 playwright-core@1.51.1 vite@5.4.21 >"$RUNNER_TEMP/install.log" 2>&1
-          [ "$(git hash-object node_modules/cheoma/LICENSE)" = 28f3da43ad71e49030ea19a440ab100ee72c4078 ]
-          grep -qi 'permission is hereby granted' node_modules/cheoma/LICENSE
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          p=json.loads(Path("node_modules/cheoma/package.json").read_text())
-          assert p["version"]=="0.1.0" and p["license"]=="MIT"
-          assert not any(f.suffix.lower() in {".mp3",".wav",".ogg",".m4a",".mp4",".webm",".glb",".gltf",".jpg",".png",".hdr"} for f in Path("node_modules/cheoma").rglob("*") if f.is_file()),"Unexpected bundled media"
-          info=json.loads(Path("package-lock.json").read_text())["packages"]["node_modules/cheoma"]
-          Path("package-proof.json").write_text(json.dumps({"version":p["version"],"integrity":info.get("integrity"),"license_blob":"28f3da43ad71e49030ea19a440ab100ee72c4078"}))
-          PY
-          echo "SOURCE_COMMIT=npm:cheoma@0.1.0" >>"$GITHUB_ENV"
-          echo "SOURCE_REPO=midagedev/cheoma" >>"$GITHUB_ENV"
-          echo "LICENSE_BLOB=28f3da43ad71e49030ea19a440ab100ee72c4078" >>"$GITHUB_ENV"
+          npm install --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 three@"$THREE_VERSION" vite@5.4.21 >"$RUNNER_TEMP/install.log" 2>&1
           python3 -m pip install -q Pillow numpy
-          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-cheoma-village-scene.mjs" main.mjs
-          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-cheoma-capture.mjs" capture.mjs
-          printf '%s' '<!doctype html><html><head><style>html,body,canvas{margin:0;width:100%;height:100%;display:block;overflow:hidden}</style></head><body><canvas></canvas><script type="module" src="/main.mjs"></script></body></html>' > index.html
-          echo "ROOT_MIT_VERIFIED=$ID"
-      - name: Actual ten-frame silent 1080p native procedural visual test
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-monolith-capture.mjs" capture.mjs
+      - name: Actual silent source-native ten frames
         env:
           ID: ${{ matrix.id }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/quick-tools"
-          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8080 --strictPort >"$RUNNER_TEMP/serve.log" 2>&1 &
+          cd "$RUNNER_TEMP/visual-source"
+          ln -s "$RUNNER_TEMP/quick-tools/node_modules" node_modules
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("src/main.js");s=p.read_text()
+          a="  ['audio', () => import('./audio/ambience.js'), { interactive: true }],"
+          assert s.count(a)==1
+          s=s.replace(a,"")
+          a="requestAnimationFrame(frame);";assert s.count(a)==2
+          p.write_text(s.replace(a,"if (!params.shot) requestAnimationFrame(frame);"))
+          p=Path("index.html");s=p.read_text()
+          import re
+          s=re.sub(r'<link[^>]+(?:fonts.googleapis.com|fonts.gstatic.com)[^>]*>','',s)
+          p.write_text(s)
+          PY
+          printf '%s' 'export default {base:"./",server:{host:"127.0.0.1",port:8080,strictPort:true,hmr:false}};' > "$RUNNER_TEMP/monolith-vite.mjs"
+          node node_modules/vite/bin/vite.js --config "$RUNNER_TEMP/monolith-vite.mjs" --host 127.0.0.1 --port 8080 >"$RUNNER_TEMP/serve.log" 2>&1 &
           srv=$!; trap 'kill "$srv" 2>/dev/null || true' EXIT
           for attempt in {1..30}; do if curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null; then break; fi; sleep 1; done
           curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null
           export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
-          timeout 420 node capture.mjs "$RUNNER_TEMP/quick-output" "$ID" >"$RUNNER_TEMP/capture.log" 2>&1 || true
+          cd "$RUNNER_TEMP/quick-tools"
+          timeout 600 node capture.mjs "$RUNNER_TEMP/quick-output" "$ID" >"$RUNNER_TEMP/capture.log" 2>&1 || true
           python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-native-verify.py" "$RUNNER_TEMP/quick-output" >>"$RUNNER_TEMP/capture.log" 2>&1
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          p=Path('../quick-output/proof.json');d=json.loads(p.read_text());d['npm_package']=json.loads(Path('package-proof.json').read_text());p.write_text(json.dumps(d,indent=2))
-          PY
           grep -E '^QUICK_PROOF_(PASS|HOLD)=[a-z-]+:[0-9]+$' "$RUNNER_TEMP/capture.log"
           kill "$srv" 2>/dev/null || true
           trap - EXIT
@@ -104,7 +125,7 @@ jobs:
             bash runner_tools/scripts/ms50-private-exchange.sh put "$ID-proof" "$root/proof.json"
             if [ -s "$root/proof.jpg" ]; then bash runner_tools/scripts/ms50-private-exchange.sh put "$ID-preview" "$root/proof.jpg"; fi
           fi
-          for name in install capture; do
+          for name in clone install capture; do
             if [ -s "$RUNNER_TEMP/$name.log" ]; then
               python3 runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/$name.log" "$RUNNER_TEMP/$name.redacted.log"
               bash runner_tools/scripts/ms50-private-exchange.sh put "$ID-$name-log" "$RUNNER_TEMP/$name.redacted.log"
@@ -126,10 +147,10 @@ jobs:
           set -euo pipefail
           umask 077
           repo=habiburmunshi314-eng/content-factory-lab
-          branch=lab-ud30-cheoma-village-proof
+          branch=lab-ud30-monolith-native-recheck
           [ "$(gh api "repos/$repo" --jq '.private')" = true ]
           [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
-          for id in cheoma-village; do
+          for id in monolith-observatory monolith-temple; do
             for type in proof preview capture-log; do
               file="$RUNNER_TEMP/$id-$type"
               if bash runner_tools/scripts/ms50-private-exchange.sh get "$id-$type" "$file" >/dev/null 2>&1; then
