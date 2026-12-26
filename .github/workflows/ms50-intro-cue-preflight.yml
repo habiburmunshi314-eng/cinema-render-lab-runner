@@ -1,0 +1,131 @@
+name: MS50 isolated intro cue preflight
+run-name: "Intro cue preflight #${{ github.run_number }}"
+
+on:
+  push:
+    branches: ["lab-ms50-intro-cue-preflight-20261226"]
+    paths: [".github/workflows/ms50-intro-cue-preflight.yml"]
+
+permissions:
+  contents: read
+concurrency:
+  group: ms50-secure-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: 'becf4e68eaf474f9ea91d3c922b1eefa06f7198e'
+  V13_MULTISTYLE_50: '1'
+  MS50_STRICT_3D: '1'
+  MS50_TIMED_SHOTS: '1'
+  MS50_TOPIC_BOOKENDS: '1'
+  MS50_COMPACT_LEVELS: '1'
+  MS50_SHORT_LEVEL_HOOKS: '1'
+  MS50_SHORT_ICEBERG_BRIDGE: '1'
+  MS50_HOOK_3D: '1'
+  MS50_CUE_DEPTH_FALLBACK: '1'
+  MS50_VOICE_ONLY: '1'
+  MS50_FOREGROUND_CUTOUT: '0'
+  MS50_NATURAL_NARRATION: '1'
+  MS50_EVIDENCE_CARDS: '1'
+  MS50_EVIDENCE_REVIEW_BUDGET: '18'
+  MS50_EVIDENCE_SEARCH_BUDGET: '36'
+  MS50_TARGET_CASES: '7'
+  MS50_TARGET_MIN_SECONDS: '420'
+  MS50_TARGET_MAX_SECONDS: '480'
+  MS50_ASR_LANGUAGE: 'hi'
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  prep_master_blind85:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-intro-cue-preflight-20261226' && github.event_name == 'push' && github.event.head_commit.message == 'Preflight exact saved intro cues only' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout public transport only
+        uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - name: Validate pinned dispatch
+        env:
+          CASE_TOPIC: 'Scientific and aviation mysteries: Amelia Earhart, BLC1, Oumuamua, Black Hole Accretion Disks, Voyager 1 Saturn Flyby, Jupiter and Io, Heat Death'
+          MAX_CASES: '7'
+        run: |
+          set -euo pipefail
+          [[ "$LAB_REF" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$MAX_CASES" =~ ^([0-9]|1[0-9]|2[0-5])$ ]]
+          [[ -n "$CASE_TOPIC" && ${#CASE_TOPIC} -le 2048 ]]
+      - name: Create verified private staging release
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh create
+      - name: Retrieve and verify all 19 previous private narration and level WAVs
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          LAB_REPO: habiburmunshi314-eng/content-factory-lab
+        run: |
+          set -euo pipefail
+          umask 077
+          GITHUB_RUN_ID=51901191376 LAB_REF=9574d941842f8e445c06f5f5ca33f9d12d5a2765 bash runner_tools/scripts/ms50-private-exchange.sh get voice-checkpoint "$RUNNER_TEMP/ms50-original-main.tar" >"$RUNNER_TEMP/ms50-resume-transport.log" 2>&1 || { echo 'ORIGINAL_MAIN_TRANSPORT_FAILED'; exit 1; }
+          python3 runner_tools/scripts/ms50-checkpoint-audit.py "$RUNNER_TEMP/ms50-original-main.tar" "$RUNNER_TEMP/ms50-original-main"
+          GITHUB_RUN_ID=51903744205 LAB_REF=6ae6c42708642f93cc1c8dbe048177355b3ede30 bash runner_tools/scripts/ms50-private-exchange.sh get voice-checkpoint "$RUNNER_TEMP/ms50-resume.tar" >"$RUNNER_TEMP/ms50-resume-transport.log" 2>&1 || { echo 'COMPLETE_CHECKPOINT_TRANSPORT_FAILED'; exit 1; }
+          python3 runner_tools/scripts/ms50-complete-voice-audit.py "$RUNNER_TEMP/ms50-resume.tar" "$RUNNER_TEMP/ms50-resume-voice" "$RUNNER_TEMP/ms50-original-main" | tee "$RUNNER_TEMP/ms50-complete-audit.txt"
+          grep -Fxq 'CHECKPOINT_COMPLETE_VERIFIED=9:10:7' "$RUNNER_TEMP/ms50-complete-audit.txt"
+          grep -Fxq 'CHECKPOINT_MAIN_HASH_MATCH=9' "$RUNNER_TEMP/ms50-complete-audit.txt"
+          rm -rf "$RUNNER_TEMP/ms50-original-main" "$RUNNER_TEMP/ms50-original-main.tar" "$RUNNER_TEMP/ms50-resume.tar" "$RUNNER_TEMP/ms50-resume-transport.log"
+      - name: Ephemeral checkout of pinned private Lab
+        uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install private Lab dependencies
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          (
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+            if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
+            pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+            pip install -q -r scripts/ms50_asr_requirements.txt
+          ) > "$RUNNER_TEMP/ms50-install.log" 2>&1
+      - name: Evaluate only exact saved intro with locked evidence and strict cue review
+        working-directory: private_lab
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
+          GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export MS50_ASR_MODEL_DIR="$RUNNER_TEMP/ms50-asr"
+          python3 -m scripts.ms50_prepare_local_asr "$MS50_ASR_MODEL_DIR" > "$RUNNER_TEMP/ms50-asr-setup.log" 2>&1
+          rc=0
+          PYTHONPATH=. python3 -u ../runner_tools/scripts/ms50-intro-cue-preflight.py "$RUNNER_TEMP/ms50-resume-voice" "$RUNNER_TEMP/ms50-cue-preflight" >"$RUNNER_TEMP/ms50-cue-preflight.log" 2>&1 || rc=$?
+          grep -E '^PREFLIGHT_(INTRO_START|INTRO_PASS=[0-9]+:[0-9]+:[0-9]+|ALL_VOICE_UNCHANGED=19|VALIDATION=[a-z_,]+|REVIEW=(pass|reject):[0-9]+:[a-z_,]+|REVIEW=malformed|FAILURE=[a-z_]+)$' "$RUNNER_TEMP/ms50-cue-preflight.log" || true
+          if (( rc != 0 )); then echo "Isolated cue preflight failed; no render or TTS."; exit "$rc"; fi
+      - name: Save only verified intro cue plan privately
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          bash runner_tools/scripts/ms50-private-exchange.sh put bookend-cue-preflight "$RUNNER_TEMP/ms50-cue-preflight/bookend-cue-preflight.json"
+      - name: Save private preflight diagnostic
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -f "$RUNNER_TEMP/ms50-cue-preflight.log" ]; then
+            python3 runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ms50-cue-preflight.log" "$RUNNER_TEMP/ms50-cue-preflight.redacted.log"
+            bash runner_tools/scripts/ms50-private-exchange.sh put cue-preflight-log "$RUNNER_TEMP/ms50-cue-preflight.redacted.log"
+          fi
