@@ -5,7 +5,7 @@ with tarfile.open(src,"r:*") as t:
  seen=set()
  for m in t.getmembers():
   rel=m.name.removeprefix("./")
-  if m.isdir() and rel in ("","audio"):continue
+  if m.isdir() and rel in ("",".","audio"):continue
   if not m.isfile() or rel in seen or not (rel=="voice_checkpoint.json" or __import__("re").fullmatch(r"audio/[0-9]{2}-wav_path\.wav",rel)):raise SystemExit("CHECKPOINT_ARCHIVE_INVALID")
   if m.size>100_000_000:raise SystemExit("CHECKPOINT_MEMBER_TOO_LARGE")
   seen.add(rel); dest=root/rel;dest.parent.mkdir(parents=True,exist_ok=True)

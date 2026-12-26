@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-rev15-voice-checkpoint-audit-20261226' && github.event.head_commit.message == 'Verify saved Rev15 voice privately without TTS' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-rev15-voice-checkpoint-audit-20261226' && github.event.head_commit.message == 'Verify saved Rev15 voice tar root privately without TTS' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
