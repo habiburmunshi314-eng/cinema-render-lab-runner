@@ -1,0 +1,33 @@
+name: MS50 Rev15.1 private cue diagnostic
+on:
+  push:
+    branches: ["lab-ms50-rev151-cue-diagnostic-20261226"]
+    paths: [".github/workflows/ms50-rev151-cue-diagnostic.yml"]
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-rev151-cue-diagnostic-20261226' && github.event_name == 'push' && github.event.head_commit.message == 'Audit complete preserved voice and cue failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit exact checkpoints and classify private failure
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          LAB_REPO: habiburmunshi314-eng/content-factory-lab
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -rf "$RUNNER_TEMP/ms50-cue-audit"' EXIT
+          mkdir "$RUNNER_TEMP/ms50-cue-audit"
+          cd "$GITHUB_WORKSPACE"
+          d="$RUNNER_TEMP/ms50-cue-audit"
+          GITHUB_RUN_ID=51903744205 LAB_REF=6ae6c42708642f93cc1c8dbe048177355b3ede30 bash scripts/ms50-private-exchange.sh get prep-prep-log "$d/prep.log" >"$d/transport.log" 2>&1 || { echo CUE_LOG_TRANSPORT_FAILED; exit 1; }
+          python3 scripts/ms50-cue-failure-audit.py "$d/prep.log"
+          GITHUB_RUN_ID=51901191376 LAB_REF=9574d941842f8e445c06f5f5ca33f9d12d5a2765 bash scripts/ms50-private-exchange.sh get voice-checkpoint "$d/main.tar" >"$d/transport.log" 2>&1 || { echo MAIN_TRANSPORT_FAILED; exit 1; }
+          python3 scripts/ms50-checkpoint-audit.py "$d/main.tar" "$d/main"
+          GITHUB_RUN_ID=51903744205 LAB_REF=6ae6c42708642f93cc1c8dbe048177355b3ede30 bash scripts/ms50-private-exchange.sh get voice-checkpoint "$d/complete.tar" >"$d/transport.log" 2>&1 || { echo COMPLETE_TRANSPORT_FAILED; exit 1; }
+          python3 scripts/ms50-complete-voice-audit.py "$d/complete.tar" "$d/complete" "$d/main"
