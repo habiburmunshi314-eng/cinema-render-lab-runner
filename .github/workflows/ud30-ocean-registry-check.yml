@@ -1,0 +1,41 @@
+name: Verify actual registered procedural source checksums and cue routing
+on:
+  push:
+    branches: ["lab-ud30-ocean-registry-check"]
+    paths: [".github/workflows/ud30-ocean-registry-check.yml"]
+permissions:
+  contents: read
+jobs:
+  source_check:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-ocean-registry-check' && github.event.head_commit.message == 'Verify all three new actual Lab source bundles' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '156c06e2d01ac4e59a36ab3405ea2aacf1165454'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Exact runtime source digest and subject rejection
+        run: |
+          set -euo pipefail
+          python3 -m py_compile engine_v72/ms50_native_cue_windows.py engine_v72/v13_multistyle_50_bridge.py
+          python3 - <<'PY'
+          from pathlib import Path
+          from types import SimpleNamespace
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source,runtime_native_window,candidate_window
+          root=Path('style_engine_50')
+          for id in ('ud30-navis-flooded-cathedral-exact','ud30-room-at-dawn-exact','ud30-open-water-sunset-exact'):
+              r=next(x for x in WINDOWS if x['id']==id)
+              assert verified_native_source(r,root), id+' source verification failed'
+          i=SimpleNamespace(domain='maritime',era='timeless')
+          r=runtime_native_window('Conceptual open ocean at sunset','open_ocean_at_sunset','open ocean at sunset',i,'illustrative',root=root)
+          assert r['id']=='ud30-open-water-sunset-exact'
+          for title,subject,word,ass in [('Pacific ocean','open_ocean_at_sunset','open ocean at sunset','illustrative'),('Open ocean at sunset','ship','open ocean at sunset','illustrative'),('Open ocean at sunset','open_ocean_at_sunset','storm at open ocean at sunset','illustrative'),('Open ocean at sunset','open_ocean_at_sunset','open ocean at sunset','observed')]:
+              assert candidate_window(title,subject,word,i,ass) is None
+          print('THREE_NEW_SOURCE_BUNDLES_VERIFIED=3')
+          print('OCEAN_EXACT_CUE_GUARDS_PASS=5')
+          PY
