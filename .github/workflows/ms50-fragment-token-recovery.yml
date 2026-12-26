@@ -133,7 +133,7 @@ jobs:
           set -euo pipefail
           umask 077
           GITHUB_RUN_ID=51925157774 LAB_REF=135b143e285ee99829520009f2078511157d2e74 bash runner_tools/scripts/ms50-private-exchange.sh get fragment-alignment-receipt "$RUNNER_TEMP/ms50-prior-fragment-alignment.json"
-          GITHUB_RUN_ID=51925157774 LAB_REF=135b143e285ee99829520009f2078511157d2e74 bash runner_tools/scripts/ms50-private-exchange.sh get fragment-repair-trace "$RUNNER_TEMP/ms50-prior-fragment-trace.json"
+          GITHUB_RUN_ID=51925157774 LAB_REF=135b143e285ee99829520009f2078511157d2e74 bash runner_tools/scripts/ms50-private-exchange.sh get fragment-alignment-trace "$RUNNER_TEMP/ms50-prior-fragment-trace.json"
       - name: Recover only unresolved measured tokens and preserve approved clips
         working-directory: private_lab
         run: |
