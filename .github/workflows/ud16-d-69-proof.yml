@@ -1,4 +1,4 @@
-name: UD16 #69 black hole lensing five-frame Lab proof
+name: UD16 number 69 black hole lensing five-frame Lab proof
 on:
   push:
     branches: ["lab-ud16-d-69-proof-run"]
@@ -13,7 +13,7 @@ env:
   LAB_REF: 'd54b3f064dad769e6e06d4e4e06d7f11880fd5c7'
 jobs:
   proof:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-d-69-proof-run' && github.event.head_commit.message == 'Verify UD16 #69 silent black hole lensing five frames' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-d-69-proof-run' && github.event.head_commit.message == 'Verify UD16 number 69 silent black hole lensing five frames' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
