@@ -3,7 +3,7 @@ run-name: "Black hole raymarch adapter short test #${{ github.run_number }}"
 
 on:
   push:
-    branches: ["lab-ud30-blackhole-adapter-proof"]
+    branches: ["lab-ud30-blackhole-adapter-fixed"]
     paths: [".github/workflows/ud30-blackhole-adapter-proof.yml"]
 
 permissions:
@@ -14,7 +14,7 @@ concurrency:
 
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: '2170bc623e3cd565c633da09a8f2483b677fba4b'
+  LAB_REF: '648da61fab33808245061afeb10a4a42960534b1'
   MS50_CORRECTED_VOICE_REF: 'd8225e1ce00d27b2eac67d1e6b726b973f461545'
   V13_MULTISTYLE_50: '1'
   MS50_STRICT_3D: '1'
@@ -43,7 +43,7 @@ env:
 
 jobs:
   blackhole_adapter:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-blackhole-adapter-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Verify five native black hole Lab frames' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-blackhole-adapter-fixed' && github.event_name == 'push' && github.event.head_commit.message == 'Verify five native black hole with pinned license notices' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -101,10 +101,10 @@ jobs:
           test -s dist/index.html
           cp LICENSE package-lock.json dist/
           mkdir -p dist/dependency-licenses
-          for dep in three tweakpane; do
-            f=$(find "node_modules/$dep" -maxdepth 1 -iname 'license*' -type f | head -1)
-            test -n "$f";cp "$f" "dist/dependency-licenses/$dep-LICENSE"
-          done
+          cp node_modules/three/LICENSE dist/dependency-licenses/three-LICENSE
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-tweakpane-4.0.5-LICENSE.txt" dist/dependency-licenses/tweakpane-LICENSE
+          [ "$(git hash-object dist/dependency-licenses/tweakpane-LICENSE)" = 597ee0936f67ef27bca9f11385517836a42a1bd5 ]
+          echo BLACKHOLE_PINNED_LICENSE_NOTICES_RETAINED
           if find dist -type f | grep -Ei '\.(mp3|wav|ogg|m4a|aac|flac|mp4|webm|glb|gltf|jpg|png)$'; then exit 1; fi
           dest="$GITHUB_WORKSPACE/private_lab/style_engine_50/styles/ud30-blackhole-raymarch/demo"
           mkdir -p "$dest";cp -a dist/. "$dest/"
@@ -175,7 +175,7 @@ jobs:
             bash runner_tools/scripts/ms50-private-exchange.sh put blackhole-adapter-preview "$RUNNER_TEMP/blackhole-proof.jpg"
             bash runner_tools/scripts/ms50-private-exchange.sh put blackhole-adapter-motion "$RUNNER_TEMP/blackhole-proof.mp4"
             repo=habiburmunshi314-eng/content-factory-lab
-            branch=lab-ud30-blackhole-adapter-proof
+            branch=lab-ud30-blackhole-adapter-fixed
             [ "$(gh api "repos/$repo" --jq '.private')" = true ]
             [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
             (
