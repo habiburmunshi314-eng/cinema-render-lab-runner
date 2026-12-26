@@ -1,0 +1,86 @@
+"""Isolated transcript-bound acoustic alignment proof. Never synthesize or edit audio."""
+import hashlib,json,math,os,re,sys,unicodedata,wave
+from pathlib import Path
+
+def text_tokens(s):
+    chars=[c if c.isalnum() or unicodedata.category(c).startswith("M") else " " for c in unicodedata.normalize("NFKC",str(s)).casefold()]
+    return "".join(chars).split()
+
+class AlignmentError(ValueError):pass
+
+def validate_alignment(rows,expected,duration):
+    if not isinstance(rows,list) or len(rows)<2 or not math.isfinite(duration) or duration<=0:
+        raise AlignmentError("missing_alignment")
+    words=[];prev_start=-1.;end=0.;gaps=[];probs=[]
+    for row in rows:
+        if not isinstance(row,dict):raise AlignmentError("malformed")
+        word=str(row.get("word") or "").strip()
+        if not text_tokens(word):continue
+        if re.search(r"(.)\1{5,}",word):raise AlignmentError("corrupt_repetition")
+        try:a,b,p=(float(row[k]) for k in ("start","end","probability"))
+        except (KeyError,TypeError,ValueError):raise AlignmentError("malformed")
+        if not all(map(math.isfinite,(a,b,p))) or not 0<=a<b<=duration+.12 or a+1e-6<prev_start or not 0<=p<=1 or b+.25<end:
+            raise AlignmentError("invalid_timing")
+        # A single ordinary word spanning several seconds is a timing failure,
+        # not a reason to shorten or re-synthesize the user's voice.
+        if b-a>2.5 and len(text_tokens(word))<=1:raise AlignmentError("long_unresolved_word")
+        gaps.append(max(0.,a-end));prev_start=a;end=max(end,b);probs.append(p)
+        words.append({"word":word,"start":a,"end":min(duration,b),"probability":p})
+    if "".join(text_tokens(" ".join(w["word"] for w in words)))!="".join(text_tokens(expected)):
+        raise AlignmentError("locked_transcript_coverage")
+    if not words or words[0]["start"]>min(3.,duration*.25) or end<duration*.88 or max(gaps,default=0.)>4.:
+        raise AlignmentError("audio_coverage")
+    med=sorted(probs)[len(probs)//2]
+    low=sum(x<.25 for x in probs)/len(probs)
+    if med<.55 or low>.15:raise AlignmentError("low_acoustic_confidence")
+    return words,{"word_count":len(words),"median_probability":round(med,3),"low_probability_fraction":round(low,3),"end_coverage":round(end/duration,3)}
+
+def text_binding(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+def rows_from_result(result):
+    if result is None:raise AlignmentError("aligner_no_result")
+    return [dict(word=w.word,start=w.start,end=w.end,probability=w.probability) for w in result.all_words()]
+
+def main():
+    from engine_v72.ms50_voice_checkpoint import restore_complete_voice_checkpoint,assert_recovered_voice_unchanged
+    from engine_v72.ms50_timed_cues import ASR_SHA256,ASR_MODEL_REV,bind_audio
+    import stable_whisper
+    import importlib.metadata as md
+    root=Path(sys.argv[1]);out=Path(sys.argv[2]);model_dir=Path(sys.argv[3])
+    out.mkdir(parents=True,exist_ok=True)
+    for name,digest in ASR_SHA256.items():
+        with (model_dir/name).open("rb") as f:
+            if hashlib.file_digest(f,"sha256").hexdigest()!=digest:raise RuntimeError("ASR model checksum changed")
+    if md.version("stable-ts")!="2.19.1":raise RuntimeError("Unexpected alignment library version")
+    script,models,phases,hashes=restore_complete_voice_checkpoint(root,"6ae6c42708642f93cc1c8dbe048177355b3ede30",out/"audio",expected_phases=9)
+    model=stable_whisper.load_faster_whisper(str(model_dir),device="cpu",compute_type="int8",cpu_threads=2,num_workers=1,local_files_only=True)
+    receipt={"version":1,"source_lab_ref":"6ae6c42708642f93cc1c8dbe048177355b3ede30","model_revision":ASR_MODEL_REV,"aligner":"stable-ts-2.19.1-faster-whisper-1.1.1","phases":[]}
+    errors=0
+    for idx,ph in enumerate(phases):
+        path=Path(ph["wav_path"]);text=ph.get("narration_hindi")
+        if not isinstance(text,str) or not text.strip():raise RuntimeError("Missing locked narration")
+        with wave.open(str(path),"rb") as w:duration=w.getnframes()/w.getframerate()
+        before=bind_audio(path);print(f"ALIGN_PHASE_START={idx+1}:9",flush=True)
+        # Align exact transcript tokens with measured acoustic cross-attention.
+        # Preserve the raw text and WAV identity; no fabricated time interpolation.
+        try:
+            result=model.align(str(path),text,language="hi",verbose=None,original_split=False,failure_threshold=.1)
+            words,stats=validate_alignment(rows_from_result(result),text,duration)
+            if bind_audio(path)!=before:raise AlignmentError("voice_changed")
+            receipt["phases"].append({"index":idx,"duration":duration,"voice_binding":before,"script_sha256":text_binding(text),"words":words,"stats":stats})
+            print(f"ALIGN_PHASE_PASS={idx+1}:{stats['word_count']}:{stats['median_probability']:.3f}:{stats['end_coverage']:.3f}",flush=True)
+        except AlignmentError as exc:
+            errors+=1;receipt["phases"].append({"index":idx,"status":"failed","reason":str(exc)})
+            print(f"ALIGN_PHASE_FAIL={idx+1}:{exc}",flush=True)
+        except Exception as exc:
+            errors+=1;receipt["phases"].append({"index":idx,"status":"failed","reason":"alignment_runtime"})
+            print(f"ALIGN_PHASE_FAIL={idx+1}:alignment_runtime",flush=True)
+            # Ensure private diagnostics retain actual exception for targeted fix.
+            import traceback;traceback.print_exc()
+        (out/"alignment-receipt.json").write_text(json.dumps(receipt,ensure_ascii=False),encoding="utf-8")
+    assert_recovered_voice_unchanged(phases,hashes)
+    print("ALIGN_SAVED_WAVS_UNCHANGED=19",flush=True)
+    print(f"ALIGN_RESULT={9-errors}:9",flush=True)
+    if errors:raise SystemExit(1)
+if __name__=="__main__":main()
