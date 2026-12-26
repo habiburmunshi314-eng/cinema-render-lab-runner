@@ -1,0 +1,47 @@
+name: Existing free image reviewer connectivity probe
+on:
+  push:
+    branches: ["lab-ms50-free-vision-connectivity-retry"]
+    paths: [".github/workflows/ms50-free-vision-connectivity-retry.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-free-vision-connectivity-retry' && github.event.head_commit.message == 'Retry only the second free vision connectivity check after HTTP503' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test existing free router on an original non-sensitive image
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q requests Pillow
+          python3 - <<'PY'
+          import os,io,base64,json,re,time,requests
+          from PIL import Image,ImageDraw
+          key=os.getenv("OPENROUTER_API_KEY","").strip()
+          if not key:raise SystemExit("FREE_VISION_KEY_NOT_CONFIGURED")
+          image=Image.new("RGB",(512,320),(235,235,235));d=ImageDraw.Draw(image)
+          d.ellipse((156,60,356,260),fill=(15,90,210))
+          buf=io.BytesIO();image.save(buf,format="PNG")
+          url="data:image/png;base64,"+base64.b64encode(buf.getvalue()).decode()
+          headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"}
+          for check,prompt in [(2,"Independently inspect the image: what shape is visible in the middle and what color is it? Return only JSON with shape and color.")]:
+              for attempt in range(2):
+                  r=requests.post("https://openrouter.ai/api/v1/chat/completions",headers=headers,json={"model":"openrouter/free","temperature":0,"max_tokens":250,"messages":[{"role":"user","content":[{"type":"text","text":prompt},{"type":"image_url","image_url":{"url":url}}]}]},timeout=55)
+                  print(f"FREE_ROUTER_IMAGE_HTTP_{check}={r.status_code}",flush=True)
+                  if r.status_code==200:break
+                  if r.status_code not in (429,502,503,504):break
+                  time.sleep(3)
+              if r.status_code!=200:raise SystemExit("FREE_ROUTER_TRANSPORT_UNAVAILABLE")
+              q=r.json();choice=q["choices"][0];text=choice["message"]["content"]
+              text=re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$","",text,flags=re.I).strip();a=json.loads(text)
+              assert str(a.get("shape","")).lower() in ("circle","disk","disc") and "blue" in str(a.get("color","")).lower()
+              usage=q.get("usage") or {}
+              if "cost" in usage:assert float(usage["cost"])==0
+              print(f"FREE_ROUTER_IMAGE_REVIEW_PASS_{check}=1",flush=True)
+          PY
