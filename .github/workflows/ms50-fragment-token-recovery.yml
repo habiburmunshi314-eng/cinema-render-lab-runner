@@ -14,7 +14,7 @@ concurrency:
 
 env:
   LAB_REPO: habiburmunshi314-eng/content-factory-lab
-  LAB_REF: 'aafcbedd7dcd8e272b0fb77475a8cce3e1bba41b'
+  LAB_REF: 'd8225e1ce00d27b2eac67d1e6b726b973f461545'
   V13_MULTISTYLE_50: '1'
   MS50_STRICT_3D: '1'
   MS50_TIMED_SHOTS: '1'
@@ -126,20 +126,21 @@ jobs:
           PYTHONPATH=. "$RUNNER_TEMP/ms50-align-venv/bin/python" -u scripts/ms50-merge-fragment-checkpoints.py "$RUNNER_TEMP/ms50-combined-fragments" "$RUNNER_TEMP/ms50-fragments-first.tar" "$RUNNER_TEMP/ms50-fragments-last.tar" 2>&1 | tee "$RUNNER_TEMP/ms50-fragment-merge.log" | grep --line-buffered -E '^FRAGMENT_MERGE_RESULT=[0-9]+:[0-9]+$'
           rc=${PIPESTATUS[0]}; if (( rc != 0 )); then exit "$rc"; fi
           grep -Fxq 'FRAGMENT_MERGE_RESULT=18:18' "$RUNNER_TEMP/ms50-fragment-merge.log"
-      - name: Retrieve exact nine approved fragment alignments and prior diagnostics
+      - name: Retrieve exact fifteen approved fragment alignments and both private diagnostic sets
         env:
           GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
         run: |
           set -euo pipefail
           umask 077
-          GITHUB_RUN_ID=51925157774 LAB_REF=135b143e285ee99829520009f2078511157d2e74 bash runner_tools/scripts/ms50-private-exchange.sh get fragment-alignment-receipt "$RUNNER_TEMP/ms50-prior-fragment-alignment.json"
+          GITHUB_RUN_ID=51927754198 LAB_REF=aafcbedd7dcd8e272b0fb77475a8cce3e1bba41b bash runner_tools/scripts/ms50-private-exchange.sh get fragment-alignment-receipt "$RUNNER_TEMP/ms50-prior-fragment-alignment.json"
           GITHUB_RUN_ID=51925157774 LAB_REF=135b143e285ee99829520009f2078511157d2e74 bash runner_tools/scripts/ms50-private-exchange.sh get fragment-alignment-trace "$RUNNER_TEMP/ms50-prior-fragment-trace.json"
+          GITHUB_RUN_ID=51927754198 LAB_REF=aafcbedd7dcd8e272b0fb77475a8cce3e1bba41b bash runner_tools/scripts/ms50-private-exchange.sh get fragment-repair-trace "$RUNNER_TEMP/ms50-measured-fragment-trace.json"
       - name: Recover only unresolved measured tokens and preserve approved clips
         working-directory: private_lab
         run: |
           set -uo pipefail
           umask 077
-          PYTHONPATH=. "$RUNNER_TEMP/ms50-align-venv/bin/python" -u scripts/ms50-repair-fragment-alignment.py "$RUNNER_TEMP/ms50-combined-fragments" "$RUNNER_TEMP/ms50-prior-fragment-alignment.json" "$RUNNER_TEMP/ms50-prior-fragment-trace.json" "$RUNNER_TEMP/ms50-asr" "$RUNNER_TEMP/ms50-new-alignment" 2>&1 | tee "$RUNNER_TEMP/ms50-fragment-align.log" | grep --line-buffered -E '^REPAIR_(PASS|FAIL|REUSED)=(patch-[0-9]{2}-[0-9]{2}|room-[0-9]{2})$|^REPAIR_RESULT=[0-9]+:[0-9]+$'
+          PYTHONPATH=. "$RUNNER_TEMP/ms50-align-venv/bin/python" -u scripts/ms50-final-fragment-proof.py "$RUNNER_TEMP/ms50-combined-fragments" "$RUNNER_TEMP/ms50-prior-fragment-alignment.json" "$RUNNER_TEMP/ms50-prior-fragment-trace.json" "$RUNNER_TEMP/ms50-measured-fragment-trace.json" "$RUNNER_TEMP/ms50-asr" "$RUNNER_TEMP/ms50-new-alignment" 2>&1 | tee "$RUNNER_TEMP/ms50-fragment-align.log" | grep --line-buffered -E '^REPAIR_(PASS|FAIL|REUSED)=(patch-[0-9]{2}-[0-9]{2}|room-[0-9]{2})$|^REPAIR_RESULT=[0-9]+:[0-9]+$'
           rc=${PIPESTATUS[0]}; if (( rc != 0 )); then exit "$rc"; fi
       - name: Assemble only if every correction is acoustically verified
         working-directory: private_lab
@@ -176,9 +177,9 @@ jobs:
             echo ASSEMBLED_CHECKPOINT_PRIVATE_SAVED
           fi
           repo=habiburmunshi314-eng/content-factory-lab
-          branch=lab-ms50-fragment-token-recovery-20261226
+          branch=lab-ms50-final-bilingual-fragment-20261226
           [ "$(gh api "repos/$repo" --jq '.private')" = true ] || exit 1
-          [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = aafcbedd7dcd8e272b0fb77475a8cce3e1bba41b ] || exit 1
+          [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = d8225e1ce00d27b2eac67d1e6b726b973f461545 ] || exit 1
           trace="$root/fragment-repair-trace.json"
           [ -s "$trace" ] || exit 0
           python3 - "$trace" "$RUNNER_TEMP" "$branch" <<'PY2'
