@@ -1,0 +1,59 @@
+name: Existing vision health check
+on:
+  push:
+    branches: ["lab-ms50-vision-health-0017"]
+    paths: [".github/workflows/ms50-vision-health-0017.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-vision-health-0017' && github.event.head_commit.message == 'Check existing vision reviewer recovery after one-hour pause' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: 'a224f34c4d7de05abd70eb28839788a1e262736a'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check existing credential lanes and strict two-review availability
+        working-directory: private_lab
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_KEYS_POOL: ${{ secrets.GEMINI_KEYS_POOL }}
+          GEMINI_AUTH_MODES: ${{ secrets.GEMINI_AUTH_MODES }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_TOKENS_POOL: ${{ secrets.HF_TOKENS_POOL }}
+          HF_ACTIVE_ROUTE: ${{ secrets.HF_ACTIVE_ROUTE }}
+          CF_WORKERS_POOL: ${{ secrets.CF_WORKERS_POOL }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q requests Pillow numpy
+          python3 - <<'PY'
+          import os,tempfile
+          from pathlib import Path
+          from PIL import Image,ImageDraw
+          from engine_v72.gemini_noir_imagen import extract_real_gemini_keys
+          from engine_v72.exact_scene_6lane_v110 import load_6lane_credentials
+          from engine_v72.ms50_depth_cues import review_image,response_pass,DepthCueError
+          keys={"GEMINI_KEYS_POOL":extract_real_gemini_keys(),"OPENROUTER_API_KEY":os.getenv("OPENROUTER_API_KEY","")}
+          c=load_6lane_credentials(keys)
+          print("HEALTH_CONFIGURED_CF_HF_GEMINI="+":".join(str(len(c[k])) for k in ("cf_pairs","hf_tokens","gemini_keys")))
+          with tempfile.TemporaryDirectory() as t:
+              p=Path(t)/"fixture.jpg";im=Image.new("RGB",(512,320),(236,236,236));d=ImageDraw.Draw(im)
+              d.ellipse((156,60,356,260),fill=(15,90,210));im.save(p,quality=95)
+              cue={"uid":"p00_a0","case_title":"Geometric shape demonstration","cue_subject":"blue_circle","cue_anchor":"blue circle","spoken_beat":"A blue circle on a neutral light background.","english_beat":"A simple blue circle on a neutral light background.","cue_assertion":"illustrative","visual_intent":{"domain":"science","era":"unknown"}}
+              try:
+                  checks=review_image(p,cue,keys,{"vision":["gemini-3.1-flash-lite-preview","gemini-3-flash-preview","gemini-2.5-flash","gemini-2.5-flash-lite"]})
+              except DepthCueError as exc:
+                  print("HEALTH_REVIEW_FAILED="+str(exc));raise SystemExit(1)
+              assert len(checks)==2 and all(response_pass(x["verdict"],"blue_circle") for x in checks)
+              print("HEALTH_TWO_STRICT_REVIEWS_PASS=2")
+              print("HEALTH_USED_MODELS="+",".join(x["model"] for x in checks))
+          PY
