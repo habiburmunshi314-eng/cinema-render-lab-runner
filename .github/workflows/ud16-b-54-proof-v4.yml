@@ -1,0 +1,140 @@
+name: UD16 Wild Frame elk five-frame proof
+on:
+  push:
+    branches: ["lab-ud16-b-54-proof-runner-v4"]
+    paths: [".github/workflows/ud16-b-54-proof-v4.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: ms50-secure-${{ github.run_id }}
+  cancel-in-progress: false
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: '4ff2bc18b5993d2b59aaf514170d7989f558f13f'
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud16-b-54-proof-runner-v4' && github.event.head_commit.message == 'Verify improved native wild frame forest and close elk framing' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Public transport checkout
+        uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - name: Pinned private source checkout
+        uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: License and exact private source integrity before render
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,json,hashlib
+          d=pathlib.Path("style_engine_50/styles/ud16-wildframe-elk/demo")
+          p=json.loads((d/"provenance.json").read_text())
+          assert p["source_commit"]=="342efdc73739c51444beb9dec301818721a6663a"
+          assert p["license_blob"]=="e95c23448e2b62bb9f261708cf7bdc0a341dd578"
+          assert "MIT License" in (d/"LICENSE").read_text()
+          assert sorted(x.name for x in d.iterdir())==sorted([*p["support_files"],"provenance.json"])
+          print("UD16_B54_SOURCE_INTEGRITY_PASS")
+          PY
+      - name: Install actual native renderer
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          (
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg fonts-inter fonts-jetbrains-mono fonts-dejavu-core || true
+            if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh || true; fi
+            npm --prefix style_engine_50 ci
+            if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+              npx --prefix style_engine_50 playwright install --with-deps chromium
+            fi
+            pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy
+          ) > "$RUNNER_TEMP/ud16-b-54-install.log" 2>&1 || { echo "UD16_B54_INSTALL_FAILED"; tail -20 "$RUNNER_TEMP/ud16-b-54-install.log" | sed -E 's@https?://[^ ]+@[url-redacted]@g'; exit 1; }
+      - name: Compile vetted isolated TypeScript only
+        working-directory: private_lab/style_engine_50/styles/ud16-wildframe-elk/demo
+        run: |
+          set -euo pipefail
+          npx --yes esbuild@0.25.12 scene-view.ts --bundle --format=esm --external:three '--external:three/*' --outfile=scene-view.js
+      - name: Create private proof exchange
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: bash runner_tools/scripts/ms50-private-exchange.sh create
+      - name: Actual 5-frame 1080p30 silent Lab render
+        working-directory: private_lab/style_engine_50
+        run: |
+          set -euo pipefail
+          mkdir -p _case_assets
+          printf '%s' '{"caseTitle":"Fictional Wild Frame elk diorama","cueSubject":"bull_elk","cueAssertion":"illustrative","photos":[],"nativeSlot":false,"documentary":true}' > _case_assets/ud16-b-54-proof.json
+          export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          timeout 350 node core/render/render-video.mjs ud16-wildframe-elk --fps 30 --clip-start 0 --clip-end 0.16666666666666666 --duration 0.16666666666666666 --documentary --payload /_case_assets/ud16-b-54-proof.json --workers 1 --out "$RUNNER_TEMP/ud16-b-54-proof.mp4" > "$RUNNER_TEMP/ud16-b-54-proof.log" 2>&1
+      - name: Independently inspect actual frames
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import sys,subprocess,json,hashlib,cv2,numpy as np
+          from pathlib import Path
+          from PIL import Image
+          r=Path(sys.argv[1]);p=r/"ud16-b-54-proof.mp4";info=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-of","json",str(p)]))["streams"];v=info[0]
+          assert len(info)==1 and v["codec_type"]=="video" and (v["width"],v["height"])==(1920,1080) and v["avg_frame_rate"]=="30/1" and int(v["nb_frames"])==5
+          cap=cv2.VideoCapture(str(p));frames=[]
+          while True:
+              ok,f=cap.read()
+              if not ok:break
+              frames.append(cv2.resize(f,(384,216)))
+          cap.release();assert len(frames)==5
+          motion=[float(np.mean(abs(a.astype(float)-b.astype(float)))) for a,b in zip(frames,frames[1:])]
+          assert min(float(f.std()) for f in frames)>3 and max(motion)>.12
+          im=Image.new("RGB",(384*5,216))
+          for i,f in enumerate(frames):im.paste(Image.fromarray(cv2.cvtColor(f,cv2.COLOR_BGR2RGB)),(i*384,0))
+          im.save(r/"ud16-b-54-proof.jpg",quality=90)
+          source=Path("style_engine_50/styles/ud16-wildframe-elk/demo/index.html")
+          (r/"ud16-b-54-proof.json").write_text(json.dumps({"id":"ud16-wildframe-elk","frames":5,"width":1920,"height":1080,"fps":30,"motion":motion,"source_canonical_sha256":hashlib.sha256(source.read_bytes().rstrip(b"\n")+b"\n").hexdigest(),"support_files_sha256":{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in source.parent.iterdir() if f.is_file()}}))
+          print("UD16_B54_LAB_PROOF_PASS=5:1080:30")
+          PY
+      - name: Save actual private proof only
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -s "$RUNNER_TEMP/ud16-b-54-proof.log" ]; then
+            python3 runner_tools/scripts/ms50-redact-log.py "$RUNNER_TEMP/ud16-b-54-proof.log" "$RUNNER_TEMP/ud16-b-54-proof.redacted.log"
+            bash runner_tools/scripts/ms50-private-exchange.sh put ud16-b-54-wrapper-log "$RUNNER_TEMP/ud16-b-54-proof.redacted.log"
+          fi
+          if [ -s "$RUNNER_TEMP/ud16-b-54-proof.json" ]; then
+            repo=habiburmunshi314-eng/content-factory-lab
+            branch=lab-ud16-b-54-proof-v4
+            [ "$(gh api "repos/$repo" --jq '.private')" = true ]
+            [ "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
+            for ext in json jpg; do
+              python3 - "$RUNNER_TEMP/ud16-b-54-proof.$ext" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import sys,json,base64
+          from pathlib import Path
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Save private actual five-frame Halo mountain ring proof","branch":sys.argv[3],"content":base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}))
+          PY
+              gh api -X PUT "repos/$repo/contents/diagnostics/ud16-b-54-lab-proof.$ext" --input "$RUNNER_TEMP/payload.json" >/dev/null
+            done
+            python3 - "private_lab/style_engine_50/styles/ud16-wildframe-elk/demo/scene-view.js" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import sys,json,base64
+          from pathlib import Path
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Save actual tested compiled procedural scene","branch":sys.argv[3],"content":base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}))
+          PY
+            gh api -X PUT "repos/$repo/contents/style_engine_50/styles/ud16-wildframe-elk/demo/scene-view.js" --input "$RUNNER_TEMP/payload.json" >/dev/null
+            bash runner_tools/scripts/ms50-private-exchange.sh put ud16-b-54-motion "$RUNNER_TEMP/ud16-b-54-proof.mp4"
+            echo UD16_B54_LAB_PROOF_PRIVATE_SAVED
+          fi
