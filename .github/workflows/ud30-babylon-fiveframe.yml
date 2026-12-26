@@ -1,0 +1,102 @@
+name: UD30 Babylon CC0 architecture five-frame proofs
+on:
+  push:
+    branches: ["lab-ud30-babylon-cc0-fiveframe"]
+    paths: [".github/workflows/ud30-babylon-fiveframe.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: '618350e363d1bc594adccbd143e8889b9b3b41dc'
+  SOURCE_REPO: Borq1000/babylon-ishtar-gate
+  SOURCE_COMMIT: 'a1a523fc2255cb1907518792d6b3fac01c9cb2e5'
+  LICENSE_BLOB: 628a898d580114c15532bb0aeff1e4ac05b79386
+jobs:
+  visual:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-babylon-cc0-fiveframe' && github.event.head_commit.message == 'Test five silent CC0 Babylon architecture native frames' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch exact MIT source and explicitly listed CC0 visual materials
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/babylon"
+          git init -q "$root";cd "$root"
+          git remote add origin "https://github.com/$SOURCE_REPO.git"
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git sparse-checkout set --no-cone '/LICENSE' '/ASSET_CREDITS.md' '/reference/SOURCES.md' '/index.html' '/src/**' '!/src/audio/**' '/public/textures/ph/**' '/public/models/ph/**'
+          git fetch --depth 1 --filter=blob:none origin "$SOURCE_COMMIT" >"$RUNNER_TEMP/babylon-fetch.log" 2>&1
+          git checkout --detach FETCH_HEAD >>"$RUNNER_TEMP/babylon-fetch.log" 2>&1
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test "$(git hash-object LICENSE)" = "$LICENSE_BLOB"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          m=json.loads(Path("public/textures/ph/manifest.json").read_text());assert len(m)>=8 and all(x.get("license")=="CC0 1.0" for x in m)
+          assert not Path("public/models/people").exists()
+          assert not any(f.suffix.lower() in {".mp4",".webm",".mp3",".wav",".ogg"} for f in Path("public").rglob("*") if f.is_file())
+          PY
+          python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-babylon-source-patch.py"
+          echo BABYLON_PINNED_CC0_SOURCE_VERIFIED
+      - name: Install pinned visual runtime and capture two five-frame views
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/babylon-tools" "$RUNNER_TEMP/babylon-output"
+          cd "$RUNNER_TEMP/babylon-tools"
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund three@0.186.1 vite@8.3.4 playwright-core@1.51.1 n8ao@2.0.1 postprocessing@6.39.5 @fontsource/cormorant-garamond@5.3.0 @fontsource-variable/inter@5.3.0 >"$RUNNER_TEMP/babylon-install.log" 2>&1
+          python3 -m pip install -q Pillow numpy
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-babylon-proof.mjs" .
+          ln -s "$RUNNER_TEMP/babylon-tools/node_modules" "$RUNNER_TEMP/babylon/node_modules"
+          cd "$RUNNER_TEMP/babylon"
+          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8080 --strictPort >"$RUNNER_TEMP/babylon-serve.log" 2>&1 &
+          srv=$!;trap 'kill "$srv" 2>/dev/null || true' EXIT
+          for i in {1..30}; do if curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null; then break; fi; sleep 1; done
+          curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null
+          export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+          cd "$RUNNER_TEMP/babylon-tools"
+          timeout 520 node ./ud30-babylon-proof.mjs "$RUNNER_TEMP/babylon-output" >"$RUNNER_TEMP/babylon-capture.log" 2>&1 || true
+          for kind in gate lion; do
+            mkdir -p "$RUNNER_TEMP/babylon-output/$kind"
+            if [ -s "$RUNNER_TEMP/babylon-output/error.json" ]; then cp "$RUNNER_TEMP/babylon-output/error.json" "$RUNNER_TEMP/babylon-output/$kind/error.json"; fi
+            ID="babylon-$kind" python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-babylon-verify.py" "$RUNNER_TEMP/babylon-output/$kind" >>"$RUNNER_TEMP/babylon-capture.log" 2>&1
+          done
+          grep -E '^QUICK_PROOF_(PASS|HOLD)=babylon-[a-z]+:[0-9]+$' "$RUNNER_TEMP/babylon-capture.log"
+      - name: Store private visual proof only
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          repo="$LAB_REPO"; branch="lab-ud30-babylon-cc0-fiveframe"
+          test "$(gh api "repos/$repo" --jq '.private')" = true
+          test "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF"
+          for file in "$RUNNER_TEMP/babylon-output/gate/proof.json" "$RUNNER_TEMP/babylon-output/gate/proof.jpg" "$RUNNER_TEMP/babylon-output/lion/proof.json" "$RUNNER_TEMP/babylon-output/lion/proof.jpg" "$RUNNER_TEMP/babylon-capture.log" "$RUNNER_TEMP/babylon-fetch.log" "$RUNNER_TEMP/babylon-install.log" "$RUNNER_TEMP/babylon-serve.log"; do
+            [ -s "$file" ] || continue
+            name="$(basename "$file")"
+            if [[ "$file" == */babylon-output/* ]]; then name="$(basename "$(dirname "$file")")-$name"; fi
+            if [[ "$file" == *.log ]]; then
+              python3 runner_tools/scripts/ms50-redact-log.py "$file" "$RUNNER_TEMP/redacted.log"
+              file="$RUNNER_TEMP/redacted.log"
+            fi
+            python3 - "$file" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import sys,json,base64
+          from pathlib import Path
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Preserve private Babylon visual proof","branch":sys.argv[3],"content":base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}))
+          PY
+            gh api -X PUT "repos/$repo/contents/diagnostics/babylon-$name" --input "$RUNNER_TEMP/payload.json" >/dev/null
+            echo BABYLON_PRIVATE_PROOF_SAVED="$name"
+          done
