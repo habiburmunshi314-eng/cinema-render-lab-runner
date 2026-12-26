@@ -1,0 +1,100 @@
+name: UD30 Golden Temple modular pagoda five native silent frames
+on:
+  push:
+    branches: ["lab-ud30-golden-temple-modular-fiveframe"]
+    paths: [".github/workflows/ud30-golden-temple-fiveframe.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: habiburmunshi314-eng/content-factory-lab
+  LAB_REF: '4fa5bcf01f9121f496e39e15c194f5512191c700'
+  SOURCE_REPO: Leonxlnx/golden-temple
+  SOURCE_COMMIT: 97fd9ec35ee5c0f02769addb4e35cb5e22f951dd
+  LICENSE_BLOB: cfa96d6a91fe8daca90f04a60e3e7031db61db90
+  ID: golden-temple
+jobs:
+  visual:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-golden-temple-modular-fiveframe' && github.event.head_commit.message == 'Test five silent Golden Temple modular pagoda native visual frames' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: runner_tools
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch exact licensed procedural source without media
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/golden"
+          git init -q "$root"
+          cd "$root"
+          git remote add origin "https://github.com/$SOURCE_REPO.git"
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git sparse-checkout set --no-cone '/LICENSE' '/index.html' '/src/**'
+          git fetch --depth 1 --filter=blob:none origin "$SOURCE_COMMIT" >"$RUNNER_TEMP/golden-fetch.log" 2>&1
+          git checkout --detach FETCH_HEAD >>"$RUNNER_TEMP/golden-fetch.log" 2>&1
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test "$(git hash-object LICENSE)" = "$LICENSE_BLOB"
+          python3 - <<'PY'
+          from pathlib import Path
+          assert not any(x.suffix.lower() in {".mp3",".wav",".ogg",".mp4",".webm",".glb",".gltf",".jpg",".png",".hdr"} for x in Path("src").rglob("*") if x.is_file())
+          PY
+          echo GOLDEN_PINNED_LICENSE_AND_SOURCE=PASS
+      - name: Install exact visual renderer only
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/golden-tools" "$RUNNER_TEMP/golden-output"
+          cd "$RUNNER_TEMP/golden-tools"
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund three@0.186.1 vite@8.3.4 playwright-core@1.51.1 >"$RUNNER_TEMP/golden-install.log" 2>&1
+          python3 -m pip install -q Pillow numpy
+          cp "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-golden-proof.mjs" .
+          ln -s "$RUNNER_TEMP/golden-tools/node_modules" "$RUNNER_TEMP/golden/node_modules"
+      - name: Capture 5 actual native 1080p frames
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/golden"
+          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8080 --strictPort >"$RUNNER_TEMP/golden-serve.log" 2>&1 &
+          srv=$!
+          trap 'kill "$srv" 2>/dev/null || true' EXIT
+          for i in {1..30}; do if curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null; then break; fi; sleep 1; done
+          curl -fsS --max-time 2 http://127.0.0.1:8080/index.html >/dev/null
+          export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+          cd "$RUNNER_TEMP/golden-tools"
+          timeout 420 node ./ud30-golden-proof.mjs "$RUNNER_TEMP/golden-output" >"$RUNNER_TEMP/golden-capture.log" 2>&1 || true
+          python3 "$GITHUB_WORKSPACE/runner_tools/scripts/ud30-golden-verify.py" "$RUNNER_TEMP/golden-output" >>"$RUNNER_TEMP/golden-capture.log" 2>&1
+          grep -E '^QUICK_PROOF_(PASS|HOLD)=golden-temple:[0-9]+$' "$RUNNER_TEMP/golden-capture.log"
+      - name: Store private source proof and redacted diagnostics only
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          repo="$LAB_REPO"
+          branch=lab-ud30-golden-temple-modular-fiveframe
+          test "$(gh api "repos/$repo" --jq '.private')" = true
+          test "$(gh api "repos/$repo/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF"
+          for file in "$RUNNER_TEMP/golden-output/proof.json" "$RUNNER_TEMP/golden-output/proof.jpg" "$RUNNER_TEMP/golden-capture.log" "$RUNNER_TEMP/golden-fetch.log" "$RUNNER_TEMP/golden-install.log" "$RUNNER_TEMP/golden-serve.log"; do
+            [ -s "$file" ] || continue
+            name="$(basename "$file")"
+            if [[ "$file" == *.log ]]; then
+              python3 runner_tools/scripts/ms50-redact-log.py "$file" "$RUNNER_TEMP/redacted.log"
+              file="$RUNNER_TEMP/redacted.log"
+            fi
+            python3 - "$file" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import sys,json,base64
+          from pathlib import Path
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Preserve private Golden Temple modular pagoda visual proof","branch":sys.argv[3],"content":base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}))
+          PY
+            gh api -X PUT "repos/$repo/contents/diagnostics/golden-temple-$name" --input "$RUNNER_TEMP/payload.json" >/dev/null
+            echo GOLDEN_PRIVATE_PROOF_SAVED="$name"
+          done
