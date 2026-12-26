@@ -1,0 +1,36 @@
+name: Retrieve exact private ocean adapter failure
+on:
+  push:
+    branches: ["lab-ud30-ocean-diagnostic"]
+    paths: [".github/workflows/ud30-ocean-diagnostic.yml"]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ud30-ocean-diagnostic' && github.event.head_commit.message == 'Retrieve exact private ocean adapter failure' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Save already-redacted diagnostic privately
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          LAB_REPO: habiburmunshi314-eng/content-factory-lab
+          LAB_REF: '85d253483d9793aa9379805d9b97a612be62a338'
+        run: |
+          set -euo pipefail
+          [ "$(gh api "repos/$LAB_REPO" --jq '.private')" = true ]
+          branch=lab-ud30-ocean-diagnostic
+          [ "$(gh api "repos/$LAB_REPO/git/ref/heads/$branch" --jq '.object.sha')" = "$LAB_REF" ]
+          for n in ocean-wrapper-log ocean-build-log; do
+            out="$RUNNER_TEMP/$n.log"
+            GITHUB_RUN_ID=51946420486 bash scripts/ms50-private-exchange.sh get "$n" "$out" >/dev/null
+            python3 - "$out" "$RUNNER_TEMP/payload.json" "$branch" <<'PY'
+          import json,sys,base64
+          from pathlib import Path
+          Path(sys.argv[2]).write_text(json.dumps({"message":"Save redacted private ocean diagnostic","branch":sys.argv[3],"content":base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}))
+          PY
+            gh api -X PUT "repos/$LAB_REPO/contents/diagnostics/$n.log" --input "$RUNNER_TEMP/payload.json" >/dev/null
+            echo "PRIVATE_DIAGNOSTIC_SAVED=$n"
+          done
