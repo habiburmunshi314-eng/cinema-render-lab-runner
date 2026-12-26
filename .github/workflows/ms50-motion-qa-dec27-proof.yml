@@ -1,0 +1,77 @@
+name: Visual seam QA on actual five frames
+on:
+  push:
+    branches: ["lab-ms50-motion-qa-dec27-proof"]
+    paths: [".github/workflows/ms50-motion-qa-dec27-proof.yml"]
+permissions:
+  contents: read
+env:
+  LAB_REPO: 'habiburmunshi314-eng/content-factory-lab'
+  LAB_REF: '120e574674c8280a92c5d2e1c96aebaca833a1c5'
+  MS50_VOICE_ONLY: '1'
+  V13_MULTISTYLE_50: '1'
+  MS50_STRICT_3D: '1'
+  MS50_TIMED_SHOTS: '1'
+  MS50_NATURAL_NARRATION: '1'
+jobs:
+  fixture:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-ms50-motion-qa-dec27-proof' && github.event_name == 'push' && github.event.head_commit.message == 'Verify visual seams QA on synthetic controls and actual native five frame output' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ${{ env.LAB_REF }}
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: private_lab
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Offline full regression and model binding
+        working-directory: private_lab
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >"$RUNNER_TEMP/model-deps.log" 2>&1
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >>"$RUNNER_TEMP/model-deps.log" 2>&1
+          if [ -f scripts/ci_fast_setup.sh ]; then bash scripts/ci_fast_setup.sh >>"$RUNNER_TEMP/model-deps.log" 2>&1 || true; fi
+          npm --prefix style_engine_50 ci --ignore-scripts >>"$RUNNER_TEMP/model-deps.log" 2>&1
+          python3 -m pip install -q requests numpy opencv-python-headless Pillow edge-tts json-repair onnxruntime scipy >>"$RUNNER_TEMP/model-deps.log" 2>&1
+          python3 -B -m unittest discover -s tests -v >"$RUNNER_TEMP/model-regression.log" 2>&1 || { echo MODEL_REGRESSION_FAILED; grep -E '^(FAIL|ERROR):|^Ran |^FAILED' "$RUNNER_TEMP/model-regression.log" | tail -20; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/model-regression.log"
+          python3 - <<'PY'
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.v13_multistyle_50_bridge import _qualified_catalog
+          row=next(x for x in WINDOWS if x['id']=='ud30-halcyon-mackerel-school-exact')
+          assert row['model3d_review_required']==['mackerel.glb']
+          assert verified_native_source(row)
+          assert any(x['style_id']==row['style_id'] for x in _qualified_catalog())
+          print("MODEL_QUALIFIED_REGISTRY_AND_CATALOG=1")
+          PY
+      - name: Render exact existing CC0 mackerel via Lab renderer
+        working-directory: private_lab/style_engine_50
+        run: |
+          set -euo pipefail
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p _case_assets
+          printf '%s\n' '{"cueSubject":"atlantic_mackerel_school","cueAssertion":"illustrative","photos":[],"nativeSlot":false}' > _case_assets/model-proof.json
+          node core/render/render-video.mjs ud30-halcyon-mackerel-school --aspect 16:9 --fps 30 --duration 0.1666666667 --clip-start 2 --clip-end 2.1666666667 --documentary --payload "/_case_assets/model-proof.json" --workers 1 --out "$RUNNER_TEMP/model-proof.mp4" >"$RUNNER_TEMP/model-render.log" 2>&1 || { echo MODEL_RENDER_FAILED; grep -E 'Render failed:|READY|preflight' "$RUNNER_TEMP/model-render.log" | tail -5 | cut -c1-300; exit 1; }
+          ffprobe -v error -count_frames -show_streams -of json "$RUNNER_TEMP/model-proof.mp4" >"$RUNNER_TEMP/model-probe.json"
+          python3 - "$RUNNER_TEMP/model-probe.json" <<'PY'
+          import json,sys
+          rows=json.load(open(sys.argv[1]))['streams']
+          assert len(rows)==1 and rows[0]['codec_type']=='video'
+          r=rows[0];assert r['width']==1920 and r['height']==1080 and r['r_frame_rate']=='30/1' and int(r['nb_read_frames'])==5
+          print("MODEL_NATIVE_RENDER_PASS=5:1920x1080:30:silent")
+          PY
+          cd ..
+          python3 - "$RUNNER_TEMP/model-proof.mp4" <<'PY'
+          import sys
+          from engine_v72.ms50_visual_seams import motion_report
+          result=motion_report(sys.argv[1]);assert result['measured'] and result['status']=='pass',result['status']
+          print('ACTUAL_VISUAL_QA_PASS=5:1080p30')
+          PY
