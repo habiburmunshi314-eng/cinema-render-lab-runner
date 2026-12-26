@@ -97,7 +97,7 @@ jobs:
             return renderer.domElement.toDataURL("image/png");
           };
           window.__BH_READY=true;
-        }).catch(err => {''')
+          }).catch(err => {''')
           p.write_text(s)
           PY
           printf '%s' 'export default {server:{host:"127.0.0.1",port:8080,strictPort:true,hmr:false}};' > "$RUNNER_TEMP/blackhole-vite.mjs"
