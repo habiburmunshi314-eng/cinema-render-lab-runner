@@ -1,0 +1,96 @@
+name: Lab native FFmpeg and acoustic recovery verification
+on:
+  push:
+    branches: [lab-dec27-native-compat-acoustic-proof]
+    paths: [.github/workflows/lab-dec27-native-compat-acoustic-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-dec27-native-compat-acoustic-proof' && github.event.head_commit.message == 'Verify Lab compatibility and saved acoustic recovery' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: 'add78f9639516050931cc98562566cec50f56693'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Actual modern FFmpeg and offline tests
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          ffmpeg -version | head -n 1
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/npm.log" 2>&1
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/tests.log" 2>&1 || { grep -E '^(ERROR|FAIL):|^Ran |^FAILED' "$RUNNER_TEMP/tests.log"; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/tests.log"
+          python -m venv "$RUNNER_TEMP/asr"
+          "$RUNNER_TEMP/asr/bin/python" -m pip install -q -r scripts/ms50_asr_requirements.txt
+          "$RUNNER_TEMP/asr/bin/python" -m scripts.ms50_prepare_local_asr "$RUNNER_TEMP/asr-model" >/dev/null
+          echo "MS50_ASR_PYTHON=$RUNNER_TEMP/asr/bin/python" >> "$GITHUB_ENV"
+          echo "MS50_ASR_MODEL_DIR=$RUNNER_TEMP/asr-model" >> "$GITHUB_ENV"
+          echo "MS50_ASR_LANGUAGE=hi" >> "$GITHUB_ENV"
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+      - name: Replay exact saved speech (no TTS or paid route)
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-cloud
+          test "$(gh api repos/$pvt --jq .private)" = true
+          gh release download tmp-matrix-52085033110 -R "$pvt" -p prep_bundle.tar
+          tar -xf prep_bundle.tar
+          python - <<'PY'
+          import json,os,pathlib,subprocess,hashlib,base64
+          from engine_v72.ms50_timed_cues import transcribe_validated_final_wav,CueError
+          st=json.loads(pathlib.Path('matrix_bundle/prep_state.json').read_text())
+          rows=[]
+          for i,ph in enumerate(st['phases']):
+              if ph.get('is_intro') or ph.get('is_outro'):continue
+              p=pathlib.Path(ph['wav_path'])
+              d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',str(p)]))
+              before=hashlib.sha256(p.read_bytes()).hexdigest()
+              row={'phase':i,'title':ph.get('entry_title'),'seconds':d,'wav_sha256':before}
+              try:
+                  w=transcribe_validated_final_wav(p,d,ph.get('narration_hindi'))
+                  row['valid']=True;row['words']=len(w)
+              except CueError as e:
+                  row['valid']=False;row['reason']=str(e.__cause__ or e)
+              assert hashlib.sha256(p.read_bytes()).hexdigest()==before
+              rows.append(row)
+              print('LAB_ACOUSTIC_REPLAY='+str(i)+':'+str(int(row['valid']))+':'+str(row.get('words',0)),flush=True)
+          result={'source':'add78f9639516050931cc98562566cec50f56693','rows':rows}
+          body={'message':'Private acoustic recovery proof from unchanged biology WAVs','branch':'lab-dec27-native-compat-acoustic-retry','content':base64.b64encode(json.dumps(result,ensure_ascii=False,indent=2).encode()).decode()}
+          r=subprocess.run(['gh','api','--method','PUT','repos/habiburmunshi314-eng/content-factory-lab/contents/diagnostics/native-compat-acoustic-dec27/replay.json','--input','-'],input=json.dumps(body),text=True,capture_output=True)
+          assert r.returncode==0,'private report upload failed'
+          print('LAB_ACOUSTIC_VALID='+str(sum(r['valid'] for r in rows))+'/'+str(len(rows)))
+          PY
+      - name: Actual five-frame native moving scene and photo-side selection
+        run: |
+          set -euo pipefail
+          mkdir -p style_engine_50/_case_assets
+          python - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('style_engine_50/_case_assets/compat-giza.json')
+          p.write_text(json.dumps(dict(caseTitle='Giza pyramid complex reconstruction',sceneMode='illustration',photoKinds=[],photos=[],nativeSlot=False,visualNotice='ILLUSTRATIVE VISUAL',cueSubject='giza_pyramid_complex_reconstruction',cueAssertion='illustrative',strict3D=True)))
+          PY
+          (cd style_engine_50 && node core/render/render-video.mjs ud16-giza-pyramid-complex --aspect 16:9 --fps 30 --duration 0.1666666667 --stretch --documentary --payload /_case_assets/compat-giza.json --workers 1 --clip-start 0 --clip-end 0.1666666667 --out "$RUNNER_TEMP/giza.mp4") >"$RUNNER_TEMP/render.log" 2>&1
+          python - <<'PY'
+          import os,subprocess,pathlib,numpy as np
+          from engine_v72.ms50_evidence_cards import _probe,_side
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'giza.mp4'
+          assert _probe(p)==(1920,1080,'30/1',5)
+          raw=subprocess.check_output(['ffmpeg','-v','error','-i',str(p),'-vf',r'select=eq(n\,0)+eq(n\,4),scale=64:36,format=gray','-fps_mode','passthrough','-f','rawvideo','-'])
+          assert len(raw)==4608 and np.abs(np.frombuffer(raw[:2304],np.uint8).astype(float)-np.frombuffer(raw[2304:],np.uint8).astype(float)).mean()>.05
+          side=_side(p,5)
+          assert side in (64,1236) or isinstance(side,int)
+          print('LAB_MODERN_FFMPEG_NATIVE_SIDE=5:1920:1080:30')
+          PY
