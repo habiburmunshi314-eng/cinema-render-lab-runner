@@ -1,0 +1,185 @@
+name: Original Factory verified 3D-first and CC0 proof
+on:
+  push:
+    branches: ["lab-original-3d-first-cc0-final-proof-dec27"]
+    paths: [".github/workflows/original-3d-first-cc0-final-proof-dec27.yml"]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-original-3d-first-cc0-final-proof-dec27' && github.event.head_commit.message == 'Verify combined Factory 3D-first and CC0 candidate' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 'a899e81ed00c597d212930c66d92f5130d65b075'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: original
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '18f698325b49afc16a3075b6f350db2d4e9d036f'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: proof_source
+          sparse-checkout: |
+            diagnostics/ms50-cc0-overlay-dec27/giza-cc0-source.jpg
+            diagnostics/ms50-cc0-overlay-dec27/giza-cc0-record.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact visual dependencies and test offline
+        working-directory: original
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >"$RUNNER_TEMP/port-deps.log" 2>&1
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >>"$RUNNER_TEMP/port-deps.log" 2>&1
+          npm --prefix style_engine_50 ci --ignore-scripts >>"$RUNNER_TEMP/port-deps.log" 2>&1
+          python3 -m pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime >>"$RUNNER_TEMP/port-deps.log" 2>&1
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >>"$GITHUB_ENV"
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/port-tests.log" 2>&1 || { grep -E '^(ERROR|FAIL):|^Ran |^FAILED' "$RUNNER_TEMP/port-tests.log"; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK
+      - name: Actual native Giza moving scene with genuine CC0 photograph
+        working-directory: original
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os,json,hashlib,subprocess
+          from pathlib import Path
+          from PIL import Image
+          import numpy as np
+          from engine_v72.factory_native_visuals import render_native,_motion
+          from engine_v72.ms50_native_cue_windows import WINDOWS
+          from engine_v72.ms50_archive_sources import valid_source
+          from engine_v72.ms50_evidence_cards import make_card,composite,_probe,_side
+          fixtures=Path("../proof_source/diagnostics/ms50-cc0-overlay-dec27")
+          record=json.loads((fixtures/"giza-cc0-record.json").read_text())
+          photo=fixtures/"giza-cc0-source.jpg"
+          assert valid_source(record)
+          assert hashlib.sha256(photo.read_bytes()).hexdigest()==record["source_sha256"]=="af0caf56157892acf3c8c324682ebe8a4cce929f145df0f03302aa091942d82f"
+          row=next(r for r in WINDOWS if r["id"]=="ud16-giza-pyramid-complex-exact")
+          root=Path(os.environ["RUNNER_TEMP"])/"factory-card-proof";root.mkdir()
+          item=render_native({"row":row,"title":"Giza pyramid complex reconstruction","subject":"giza_pyramid_complex_reconstruction","assertion":"illustrative"},5,root)
+          raw=Path(item["path"]);card=root/"card.png";out=root/"composite.mp4"
+          make_card(record,photo,card);composite(raw,card,5,out)
+          assert _probe(raw)==_probe(out)==(1920,1080,"30/1",5) and _motion(out,5)
+          def decode(p):
+              return np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",str(p),"-f","rawvideo","-pix_fmt","rgb24","pipe:1"]),dtype=np.uint8).reshape(5,1080,1920,3).astype(np.int16)
+          a,b=decode(raw),decode(out)
+          assert float(np.abs(a[:,650:1000]-b[:,650:1000]).mean())<3
+          assert float(np.abs(b[-1]-b[0]).mean())>.1
+          x=64 if _side(raw,5)==64 else 1920-Image.open(card).width-64
+          assert float(np.abs(a[:,100:550,x+10:x+300]-b[:,100:550,x+10:x+300]).mean())>3
+          from engine_v72.stage1_cinema import render_stage1_phase_sequence
+          from engine_v72.graphics_and_ui import _open_ff_pipe,_save_tail
+          from engine_v72.ms50_native_cue_windows import verified_native_source
+          from engine_v72.ms50_cinematic_registry import SCENES
+          active=[x for x in WINDOWS if x.get("qualification")=="LOCAL_MOTION_VERIFIED"]
+          assert len(active)==106 and len({x["style_id"] for x in active})==68 and len(SCENES)==6
+          assert all(verified_native_source(x,Path("style_engine_50")) for x in active)
+          print("FACTORY_EXACT_SOURCE_CHECK=106:68:6")
+          assembled=root/"assembled";assembled.mkdir()
+          chosen=dict(item,path=str(out),desc_credit="CC0 real photo; modern reference")
+          state={"factory_priority_plan":[dict(chosen,_factory_start_frame=0,_factory_end_frame=5)],"factory_visual_voice_start":0.,"factory_priority_attempted":True}
+          trans={"last_bgr":np.full((1080,1920,3),[0,0,255],dtype=np.uint8)}
+          segs=[];seo=[]
+          def forbid(*a,**kw):raise AssertionError("Legacy filter or dissolve called")
+          render_stage1_phase_sequence({"entry_title":"Giza pyramid complex reconstruction"},0,str(assembled),[chosen],5/30,0.,"",trans,segs,[],set(),seo,[],str,_open_ff_pipe,forbid,_save_tail,forbid,forbid,state)
+          assert len(segs)==1 and _probe(segs[0])==(1920,1080,"30/1",5) and _motion(segs[0],5)
+          final=decode(segs[0])
+          assert float(np.abs(final-b).mean())<6 and trans["last_bgr"] is None
+          print("FACTORY_COMBINED_ACTUAL_STAGE1_CC0=5:1080:30:silent")
+          print("FACTORY_COMBINED_COLOR_MAD="+str(round(float(np.abs(final-b).mean()),4)))
+          b=final
+          from PIL import ImageDraw
+          board=Image.new("RGB",(1440,600),(15,18,22))
+          ImageDraw.Draw(board).text((8,8),"CC0 Giza modern reference on actual moving 3D; compositor only, no live reviewer claim",fill="white")
+          for i in range(5):
+              im=Image.fromarray(b[i].astype(np.uint8)).resize((480,270))
+              board.paste(im,((i%3)*480,40+(i//3)*270))
+          board.paste(Image.fromarray(a[0].astype(np.uint8)).resize((480,270)),(960,310))
+          board.save(Path(os.environ["RUNNER_TEMP"])/"factory-cc0-port-contact.jpg",quality=90)
+          print("FACTORY_CC0_NATIVE_COMPOSITE_PASS=5:1920:1080:30")
+          print("FACTORY_CC0_SOURCE_HASH_VERIFIED=1")
+          print("FACTORY_CC0_LIVE_REVIEW_CALLS=0")
+          PY
+      - name: Store actual proof privately
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-cloud
+          test "$(gh api repos/$pvt --jq .private)" = true
+          gh release create "ms50-secure-$GITHUB_RUN_ID" -R "$pvt" --target 'a899e81ed00c597d212930c66d92f5130d65b075' --prerelease --title "Private CC0 visual proof" --notes "Actual five silent frames, layout proof only" >/dev/null
+          gh release upload "ms50-secure-$GITHUB_RUN_ID" "$RUNNER_TEMP/factory-cc0-port-contact.jpg" -R "$pvt" --clobber >/dev/null
+          python - <<'PY'
+          import json,base64,os
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])/"factory-cc0-port-contact.jpg"
+          out=Path(os.environ["RUNNER_TEMP"])/"proof-body.json"
+          out.write_text(json.dumps({"message":"Store actual private combined visual proof","branch":"factory-cc0-priority-proof-dec27","content":base64.b64encode(p.read_bytes()).decode()}))
+          PY
+          gh api --method PUT "repos/$pvt/contents/diagnostics/factory-cc0-priority-dec27/contact.jpg" --input "$RUNNER_TEMP/proof-body.json" >/dev/null
+          echo "FACTORY_COMBINED_PRIVATE_CONTACT_SAVED=1"
+ "$RUNNER_TEMP/port-tests.log"
+          python3 -m py_compile matrix_v85.py engine_v72/factory_native_visuals.py engine_v72/stage1_cinema.py engine_v72/exact_scene_6lane_v110.py engine_v72/factory_evidence_overlay.py
+          node style_engine_50/core/render/test-ms50-resume.mjs
+      - name: Actual native Giza moving scene with genuine CC0 photograph
+        working-directory: original
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os,json,hashlib,subprocess
+          from pathlib import Path
+          from PIL import Image
+          import numpy as np
+          from engine_v72.factory_native_visuals import render_native,_motion
+          from engine_v72.ms50_native_cue_windows import WINDOWS
+          from engine_v72.ms50_archive_sources import valid_source
+          from engine_v72.ms50_evidence_cards import make_card,composite,_probe,_side
+          fixtures=Path("../proof_source/diagnostics/ms50-cc0-overlay-dec27")
+          record=json.loads((fixtures/"giza-cc0-record.json").read_text())
+          photo=fixtures/"giza-cc0-source.jpg"
+          assert valid_source(record)
+          assert hashlib.sha256(photo.read_bytes()).hexdigest()==record["source_sha256"]=="af0caf56157892acf3c8c324682ebe8a4cce929f145df0f03302aa091942d82f"
+          row=next(r for r in WINDOWS if r["id"]=="ud16-giza-pyramid-complex-exact")
+          root=Path(os.environ["RUNNER_TEMP"])/"factory-card-proof";root.mkdir()
+          item=render_native({"row":row,"title":"Giza pyramid complex reconstruction","subject":"giza_pyramid_complex_reconstruction","assertion":"illustrative"},5,root)
+          raw=Path(item["path"]);card=root/"card.png";out=root/"composite.mp4"
+          make_card(record,photo,card);composite(raw,card,5,out)
+          assert _probe(raw)==_probe(out)==(1920,1080,"30/1",5) and _motion(out,5)
+          def decode(p):
+              return np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",str(p),"-f","rawvideo","-pix_fmt","rgb24","pipe:1"]),dtype=np.uint8).reshape(5,1080,1920,3).astype(np.int16)
+          a,b=decode(raw),decode(out)
+          assert float(np.abs(a[:,650:1000]-b[:,650:1000]).mean())<3
+          assert float(np.abs(b[-1]-b[0]).mean())>.1
+          x=64 if _side(raw,5)==64 else 1920-Image.open(card).width-64
+          assert float(np.abs(a[:,100:550,x+10:x+300]-b[:,100:550,x+10:x+300]).mean())>3
+          from PIL import ImageDraw
+          board=Image.new("RGB",(1440,600),(15,18,22))
+          ImageDraw.Draw(board).text((8,8),"CC0 Giza modern reference on actual moving 3D; compositor only, no live reviewer claim",fill="white")
+          for i in range(5):
+              im=Image.fromarray(b[i].astype(np.uint8)).resize((480,270))
+              board.paste(im,((i%3)*480,40+(i//3)*270))
+          board.paste(Image.fromarray(a[0].astype(np.uint8)).resize((480,270)),(960,310))
+          board.save(Path(os.environ["RUNNER_TEMP"])/"factory-cc0-port-contact.jpg",quality=90)
+          print("FACTORY_CC0_NATIVE_COMPOSITE_PASS=5:1920:1080:30")
+          print("FACTORY_CC0_SOURCE_HASH_VERIFIED=1")
+          print("FACTORY_CC0_LIVE_REVIEW_CALLS=0")
+          PY
+      - name: Store actual proof privately
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-cloud
+          test "$(gh api repos/$pvt --jq .private)" = true
+          gh release create "ms50-secure-$GITHUB_RUN_ID" -R "$pvt" --target 'a899e81ed00c597d212930c66d92f5130d65b075' --prerelease --title "Private CC0 visual proof" --notes "Actual five silent frames, layout proof only" >/dev/null
+          gh release upload "ms50-secure-$GITHUB_RUN_ID" "$RUNNER_TEMP/factory-cc0-port-contact.jpg" -R "$pvt" --clobber >/dev/null
