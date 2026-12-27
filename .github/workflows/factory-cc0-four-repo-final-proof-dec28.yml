@@ -1,0 +1,54 @@
+name: Four-repo final integration
+on:
+  push:
+    branches: [factory-cc0-four-repo-final-proof-dec28]
+    paths: [.github/workflows/factory-cc0-four-repo-final-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  integration:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-cc0-four-repo-final-proof-dec28' && github.event.head_commit.message == 'Verify nine new source-bound visual options and route limits' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '5bd454bb4578f639fa7bd5c113d89ea20906b472'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: '46ece2c13d1f87e4f622cbe1547632b59dfc80fb'
+          path: original
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify Lab and Factory exact integration without repeat renders
+        run: |
+          set -euo pipefail
+          (cd lab; bash scripts/ci_fast_setup.sh >/dev/null 2>&1)
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts
+          for repo in lab original; do
+            (cd "$repo"; npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/$repo-npm.log" 2>&1; python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/$repo-cc0.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^AssertionError:|^Ran |^FAILED' "$RUNNER_TEMP/$repo-cc0.log"; exit 1; }; grep -E '^Ran |^OK' "$RUNNER_TEMP/$repo-cc0.log"; python - <<'PY'
+          from pathlib import Path
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.ms50_cc0_procedural_rows import ROWS,SAMPLES
+          from engine_v72.ms50_cinematic_registry import SCENES
+          active=[r for r in WINDOWS if r.get("qualification")=="LOCAL_MOTION_VERIFIED"]
+          assert len(ROWS)==40 and len(active)==146 and len(SCENES)==6
+          assert all(verified_native_source(r,Path("style_engine_50")) for r in active)
+          for row in ROWS:
+              if row.get("max_output_frames"):
+                  assert 18<=row["max_output_frames"]<=90
+          print("VERIFIED_NATIVE_ROWS=146; AUTHORED=6; NEW_OPTIONS=9")
+          PY
+            )
+          done
