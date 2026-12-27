@@ -1,0 +1,38 @@
+name: Four-repo CC0 tranche 1 integration
+on:
+  push:
+    branches: [factory-cc0-four-repo-tranche1-proof-dec28]
+    paths: [.github/workflows/factory-cc0-four-repo-tranche1-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  integration:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-cc0-four-repo-tranche1-proof-dec28' && github.event.head_commit.message == 'Verify four new Afterlight and planetary native routes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: 'ac80949d1ba3e8d3c00ecc20e750bdb29220f83b'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 'cf3a282a5a500a81f9c85110c20e82f82da16163'
+          path: original
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Exact route source verification without repeat renders
+        run: |
+          set -euo pipefail
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts
+          for repo in lab original; do
+            (cd "$repo"; python -B -m unittest discover -s tests -p 'test_ms50_cc0_procedural_rows.py' -v >"$RUNNER_TEMP/$repo-cc0.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^AssertionError:|^Ran |^FAILED' "$RUNNER_TEMP/$repo-cc0.log"; exit 1; }; grep -E '^Ran |^OK' "$RUNNER_TEMP/$repo-cc0.log"; python -B -m unittest discover -s tests -p 'test_ms50_related_context.py' -q)
+          done
+          echo "FOUR_REPO_TRANCHE1_INTEGRATION_PASS=4"
