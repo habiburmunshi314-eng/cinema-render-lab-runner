@@ -1,0 +1,77 @@
+name: Diagnose remaining actual speech boundary
+on:
+  push:
+    branches: [lab-dec27-native-compat-acoustic-proof]
+    paths: [.github/workflows/lab-dec27-lake-alignment-boundary.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.event.head_commit.message == 'Diagnose remaining saved acoustic boundary' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: 'beec8f7c86e8fb34f05b206b8abc0bfbdd2c8f14'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Existing saved WAV only
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-cloud
+          test "$(gh api repos/$pvt --jq .private)" = true
+          gh release download tmp-matrix-52085033110 -R "$pvt" -p prep_bundle.tar
+          tar -xf prep_bundle.tar
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q -r scripts/ms50_asr_requirements.txt
+          python -m scripts.ms50_prepare_local_asr "$RUNNER_TEMP/asr-model" >/dev/null
+          export MS50_ASR_MODEL_DIR="$RUNNER_TEMP/asr-model" MS50_ASR_LANGUAGE=hi
+          python - <<'PY'
+          import json,os,pathlib,subprocess,base64,hashlib
+          import numpy as np
+          from engine_v72 import ms50_timed_cues as t
+          s=json.loads(pathlib.Path('matrix_bundle/prep_state.json').read_text());ph=s["phases"][3];p=pathlib.Path(ph["wav_path"])
+          d=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',str(p)]))
+          q={'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'duration':d,'profiles':{}}
+          def test(profile,rows):
+              last_start=-1.;last_end=0.;bad=[]
+              for i,row in enumerate(rows):
+                  if not t._tokens(row.get("word","")):continue
+                  a,b,pr=[float(row[k]) for k in ("start","end","probability")]
+                  if not 0<=a<b<=d+.12 or a+1e-6<last_start or b+.25<last_end or not 0<=pr<=1:
+                      bad.append({"i":i,"a":a,"b":b,"previous_start":last_start,"previous_end":last_end,"prob":pr})
+                  last_start=a;last_end=max(last_end,b)
+              result={'count':len(rows),'bad':bad[:12]}
+              try:w=t.validate_word_timeline(rows,d,ph["narration_hindi"]);result['valid']=True
+              except Exception as e:result['valid']=False;result['reason']=str(e)
+              q["profiles"][profile]=result
+              print('LAKE_PROFILE='+profile+':'+str(int(result['valid']))+':'+str(len(bad)),flush=True)
+          for profile in ("whole","window12","window8"):
+              test(profile,t._transcribe_final_wav_local(p,profile=profile))
+          # Independent non-overlapping acoustic windows. No synthetic timestamps.
+          model=t._load_asr(os.environ["MS50_ASR_MODEL_DIR"])
+          raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(p),"-ac","1","-ar","16000","-f","f32le","pipe:1"])
+          audio=np.frombuffer(raw,np.float32)
+          for stride_s in (10,6):
+              rows=[]
+              for a in range(0,len(audio),stride_s*16000):
+                  b=min(len(audio),a+stride_s*16000)
+                  segs,_=model.transcribe(audio[a:b],word_timestamps=True,language="hi",task="transcribe",beam_size=5,temperature=0.,vad_filter=False,condition_on_previous_text=False)
+                  for seg in segs:
+                      for w in seg.words or []:
+                          x,y=w.start+a/16000.,w.end+a/16000.
+                          if 0<=x<y<=b/16000.+.12:
+                              rows.append(dict(word=w.word,start=x,end=y,probability=w.probability))
+              test("nonoverlap"+str(stride_s),rows)
+              if q["profiles"]["nonoverlap"+str(stride_s)]["valid"]:break
+          body={'message':'Private measured speech timestamp diagnostic','branch':'lab-dec27-native-compat-related-v2','content':base64.b64encode(json.dumps(q,indent=2).encode()).decode()}
+          r=subprocess.run(['gh','api','--method','PUT','repos/habiburmunshi314-eng/content-factory-lab/contents/diagnostics/native-compat-acoustic-dec27/lake-boundary.json','--input','-'],input=json.dumps(body),text=True,capture_output=True)
+          assert r.returncode==0
+          PY
