@@ -1,0 +1,81 @@
+name: CC0 ThreeVJ private motion qualification
+on:
+  push:
+    branches: [threevj-cc0-motion-proof-dec27]
+    paths: [.github/workflows/threevj-cc0-motion-proof-dec27.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/threevj-cc0-motion-proof-dec27' && github.event.head_commit.message == 'Verify private CC0 ThreeVJ eight variants' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '5c91cd90999460f60d8fa4755a6efcc2008b8de7'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Actual private five-frame motion tests
+        working-directory: lab
+        run: |
+          set -euo pipefail
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/npm-threevj.log" 2>&1
+          pip install -q Pillow numpy
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir "$RUNNER_TEMP/threevj"
+          node scripts/threevj_cc0_proof.mjs "$RUNNER_TEMP/threevj" >"$RUNNER_TEMP/threevj/run.log" 2>&1
+          python - <<'PY'
+          import os, pathlib, subprocess, json, hashlib
+          from PIL import Image, ImageDraw
+          import numpy as np
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"threevj"
+          report=json.loads((p/"render.json").read_text())
+          board=Image.new("RGB",(960,8*290),(6,9,16)); d=ImageDraw.Draw(board)
+          for i,r in enumerate(report):
+              d.text((6,i*290+6),r["key"],fill="white")
+              if not r["ok"]: continue
+              try:
+                  out=p/(r["key"]+".mp4")
+                  probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_streams","-of","json",str(out)]))["streams"][0]
+                  frames=np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",str(out),"-f","rawvideo","-pix_fmt","rgb24","pipe:1"]),dtype=np.uint8).reshape(-1,1080,1920,3)
+                  assert len(frames)==5 and probe["width"]==1920 and probe["height"]==1080 and probe["r_frame_rate"]=="30/1"
+                  r["frames"]=len(frames);r["width"]=1920;r["height"]=1080;r["fps"]="30/1"
+                  r["motion_mad"]=float(np.abs(np.diff(frames.astype("int16"),axis=0)).mean())
+                  r["mean_luma"]=float(frames.mean())
+                  r["bright_fraction"]=float((frames.max(axis=3)>35).mean())
+                  r["unique_hashes"]=len(set(hashlib.sha256(x.tobytes()).hexdigest() for x in frames))
+                  for j in (0,4): board.paste(Image.fromarray(frames[j]).resize((480,270)),((j//4)*480,i*290+20))
+              except Exception as e:r["ok"]=False;r["error"]=str(e)[:200]
+          board.save(p/"contact.jpg",quality=84)
+          (p/"report.json").write_text(json.dumps(report,indent=2))
+          src=pathlib.Path("style_engine_50/styles/cc0-threevj-abstract/demo")
+          hashes={str(q.relative_to(src)):hashlib.sha256(q.read_bytes()).hexdigest() for q in src.rglob("*") if q.is_file()}
+          hashes["canonical_index"]=hashlib.sha256((src/"index.html").read_bytes().rstrip(b"\n")+b"\n").hexdigest()
+          (p/"hashes.json").write_text(json.dumps(hashes,indent=2))
+          print("THREEVJ_PROOF_COMPLETE="+str(sum(1 for r in report if r["ok"])))
+          PY
+      - name: Store results only in private Lab
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-lab
+          test "$(gh api repos/$pvt --jq .private)" = true
+          python - <<'PY'
+          import pathlib,json,os,base64
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"threevj"
+          for name in ("contact.jpg","report.json","hashes.json"):
+              (p/(name+".body")).write_text(json.dumps({"message":"Private CC0 ThreeVJ motion proof","branch":"lab-dec27-threevj-cc0-proof","content":base64.b64encode((p/name).read_bytes()).decode()}))
+          PY
+          for name in contact.jpg report.json hashes.json; do
+            gh api --method PUT "repos/$pvt/contents/diagnostics/threevj-cc0/$name" --input "$RUNNER_TEMP/threevj/$name.body" >/dev/null
+          done
