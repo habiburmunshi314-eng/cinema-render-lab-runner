@@ -1,0 +1,84 @@
+name: CC0 Schwarzschild isolated five-frame proof
+on:
+  push:
+    branches: [lab-cc0-schwarzschild-proof-dec27]
+    paths: [.github/workflows/lab-cc0-schwarzschild-proof-dec27.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-cc0-schwarzschild-proof-dec27' && github.event.head_commit.message == 'Verify CC0 Schwarzschild secondary image adapter in isolated Lab' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: 'ac3c1affd113badda6ea43e3ef285bd85d96745f'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify actual native five frames
+        working-directory: lab
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >"$RUNNER_TEMP/setup.log" 2>&1
+          pip install -q Pillow numpy
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/npm.log" 2>&1
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          node style_engine_50/styles/cc0-schwarzschild-geodesic/demo/verify.mjs >"$RUNNER_TEMP/physics.log" 2>&1
+          echo "PHYSICS_JS=passed"
+          mkdir -p style_engine_50/_case_assets
+          printf '%s' '{"caseTitle":"Schwarzschild secondary image","cueSubject":"schwarzschild_secondary_image","cueAssertion":"illustrative","photos":[],"nativeSlot":false}' > style_engine_50/_case_assets/cc0-schwarzschild-proof.json
+          cd style_engine_50
+          export MS50_RENDER_RESUME=0
+          start=$(date +%s)
+          timeout 360 node core/render/render-video.mjs cc0-schwarzschild-geodesic --aspect 16:9 --fps 30 --duration .1666666667 --stretch --documentary --payload /_case_assets/cc0-schwarzschild-proof.json --workers 1 --clip-start 0 --clip-end .1666666667 --out "$RUNNER_TEMP/schwarzschild.mp4" >"$RUNNER_TEMP/render.log" 2>&1 || { echo "NATIVE_RENDER_FAILED"; tail -n 6 "$RUNNER_TEMP/render.log"; exit 1; }
+          elapsed=$(( $(date +%s)-start ))
+          echo "NATIVE_ELAPSED_SECONDS=$elapsed"
+          export ELAPSED="$elapsed"
+          cd ..
+          python - <<'PY'
+          import json,os,subprocess,hashlib
+          from pathlib import Path
+          import numpy as np
+          from PIL import Image,ImageDraw
+          temp=Path(os.environ['RUNNER_TEMP'])
+          p=temp/'schwarzschild.mp4'
+          probe=json.loads(subprocess.check_output(['ffprobe','-v','error','-count_frames','-show_streams','-of','json',str(p)]))['streams']
+          s=probe[0]; assert len(probe)==1 and s['width']==1920 and s['height']==1080 and s['r_frame_rate']=='30/1' and int(s['nb_read_frames'])==5
+          raw=np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-i',str(p),'-f','rawvideo','-pix_fmt','rgb24','pipe:1']),dtype=np.uint8).reshape(5,1080,1920,3)
+          gr=np.array([np.asarray(Image.fromarray(a).convert('L').resize((64,36)),dtype=float) for a in raw])
+          mad=float(np.mean(abs(gr[4]-gr[0]))); assert mad>.05 and min(np.ptp(a) for a in gr)>12
+          d=Path("style_engine_50/styles/cc0-schwarzschild-geodesic/demo")
+          hashes={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in d.iterdir() if f.is_file()}
+          report={"profile":"1920x1080 30fps 5 silent output frames, 960x540 internal shader","elapsed":int(os.environ['ELAPSED']),"mad_64x36":mad,"physics_js":"pass","source_files_sha256":hashes,"canonical_index":hashlib.sha256((d/"index.html").read_bytes().rstrip(b"\n")+b"\n").hexdigest(),"run":os.environ["GITHUB_RUN_ID"]}
+          print("PROBE=1080P30_5_SILENT","MOTION_MAD=",mad)
+          (temp/"report.json").write_text(json.dumps(report,indent=2))
+          sheet=Image.new('RGB',(960,870),(12,14,18));draw=ImageDraw.Draw(sheet)
+          draw.text((10,4),'Conceptual Schwarzschild thin disk lensing, not observational footage',fill='white')
+          for i,img in enumerate(raw):
+              sheet.paste(Image.fromarray(img).resize((480,270)),((i%2)*480,26+(i//2)*280))
+          sheet.save(temp/'contact.jpg',quality=90)
+          PY
+      - name: Store private proof only
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-lab
+          test "$(gh api repos/$pvt --jq .private)" = true
+          for name in report.json contact.jpg; do
+            NAME="$name" python - <<'PY'
+          import os,pathlib,base64,json
+          temp=pathlib.Path(os.environ["RUNNER_TEMP"]);name=os.environ["NAME"]
+          (temp/"upload.json").write_text(json.dumps({"message":"Private CC0 Schwarzschild actual proof","branch":"lab-dec27-cc0-schwarzschild-proof","content":base64.b64encode((temp/name).read_bytes()).decode()}))
+          PY
+            gh api --method PUT "repos/$pvt/contents/diagnostics/cc0-schwarzschild-dec27/$name" --input "$RUNNER_TEMP/upload.json" >/dev/null
+          done
