@@ -1,0 +1,93 @@
+name: Stage verified visual transfer
+on:
+  push:
+    branches: ["lab-original-visual-transfer-stage1-dec27"]
+    paths: [".github/workflows/original-visual-transfer-stage1-dec27.yml"]
+permissions:
+  contents: read
+jobs:
+  stage:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-original-visual-transfer-stage1-dec27' && github.event.head_commit.message == 'Stage verified visual-only assets on isolated original Factory branch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: ca401f3c5a1324e36bf46cf56b31c689ff7011e7
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: lab
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: visual-transfer-dec27-candidate
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: original
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify exact visual-only files and stage on candidate
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os,shutil,subprocess,sys
+          from pathlib import Path
+          src=Path('lab').resolve(); dst=Path('original').resolve()
+          def git(root,*args): return subprocess.check_output(['git','-C',str(root),*args],text=True).strip()
+          assert git(src,'rev-parse','HEAD')=='ca401f3c5a1324e36bf46cf56b31c689ff7011e7'
+          assert git(dst,'rev-parse','HEAD')=='a48b923a71e81771e0d4390ab224f7f2d39313e5'
+          assert not git(dst,'status','--porcelain')
+          sys.path.insert(0,str(src))
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.ms50_cinematic_registry import SCENES
+          active=[r for r in WINDOWS if r.get('qualification')=='LOCAL_MOTION_VERIFIED']
+          styles={r['style_id'] for r in active}
+          assert (len(active),len(styles),len(SCENES))==(106,68,6)
+          assert all(verified_native_source(r,src/'style_engine_50') for r in active)
+          styles.add('ms50-cinematic-3d')
+          tracked=git(src,'ls-files').splitlines()
+          roots=['style_engine_50/core/render/','style_engine_50/core/runtime/','style_engine_50/docs/vendor/','tools/model3d/']
+          exact={'style_engine_50/LICENSE','style_engine_50/package.json','style_engine_50/package-lock.json','style_engine_50/catalog/top50_styles.json'}
+          modules=['ms50_native_cue_windows','ms50_native_exact_gate','ms50_cinematic_registry','ms50_model_preflight','ms50_visual_intent','ms50_subject_policy','ms50_cc0_pack','ms50_human_pack','ms50_asteroid_pack','ms50_fort_pack','ms50_museum_pack','ms50_police_pack','ms50_pyramid_pack','ms50_ship_pack','ms50_temple_pack','ms50_terrain_pack']
+          exact.update('engine_v72/'+m+'.py' for m in modules)
+          assert exact.issubset(tracked)
+          selected=[]
+          for p in tracked:
+              parts=Path(p).parts
+              if p in exact or any(p.startswith(r) for r in roots) or (len(parts)>3 and parts[:2]==('style_engine_50','styles') and parts[2] in styles):
+                  f=src/p
+                  assert f.is_file() and not f.is_symlink()
+                  assert f.suffix.lower() not in {'.mp3','.wav','.ogg','.aac','.flac','.m4a','.mid','.midi','.mp4','.webm','.mov'}
+                  target=dst/p
+                  assert not target.exists(), ('unexpected overwrite',p)
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copyfile(f,target)
+                  assert hashlib.file_digest(f.open('rb'),'sha256').digest()==hashlib.file_digest(target.open('rb'),'sha256').digest()
+                  selected.append(p)
+          # All model manifest files are CC0, and duplicates by SHA are tracked separately from procedural scenery.
+          manifest_models=set()
+          for p in selected:
+              if p.endswith('/asset-manifest.json'):
+                  for row in json.loads((dst/p).read_text()):
+                      assert row.get('license')=='CC0-1.0'
+                      if Path(row['file']).suffix.lower() in {'.glb','.gltf'}: manifest_models.add(row['sha256'])
+          assert len(manifest_models)==12
+          bundled=[p for p in selected if Path(p).suffix.lower() in {'.glb','.gltf'}]
+          assert len(bundled)==15
+          print('STAGE1_EXACT_NATIVE_ROWS=106;STYLES=68;AUTHORED=6;BUNDLED_MODELS=15;MANIFEST_MODELS=12')
+          assert all(verified_native_source(r,dst/'style_engine_50') for r in active)
+          # Preserve source and production invariant: only additions, no changes to any baseline file.
+          subprocess.run(['git','-C',str(dst),'add','--',*selected],check=True)
+          changes=git(dst,'diff','--cached','--name-status').splitlines()
+          assert len(changes)==len(selected) and all(line.startswith('A\t') for line in changes)
+          assert set(line[2:] for line in changes)==set(selected)
+          print('STAGE1_ALL_SELECTED_SOURCE_BYTES_MATCH='+str(len(selected)))
+          print('STAGE1_ORIGINAL_EXISTING_FILES_UNCHANGED=PASS')
+          PY
+          git -C original config user.name 'github-actions[bot]'
+          git -C original config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C original commit -m 'Stage verified Lab native visuals and resume runtime only' >/dev/null
+          git -C original push origin HEAD:refs/heads/visual-transfer-dec27-candidate >/dev/null 2>&1
+          echo "STAGE1_CANDIDATE_PUSHED=$(git -C original rev-parse HEAD)"
