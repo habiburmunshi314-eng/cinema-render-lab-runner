@@ -1,0 +1,86 @@
+name: Hindi negation, coverage and live progress proof
+on:
+  push:
+    branches: [factory-hindi-coverage-progress-proof-dec28]
+    paths: [.github/workflows/factory-hindi-coverage-progress-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-hindi-coverage-progress-proof-dec28' && github.event.head_commit.message == 'Verify Hindi semantic coverage and live progress without full documentary' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '895b671b54fc926a53621b4d93dacf24209e3f7d'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: '8c55b84971c078541624093e191fd4f075878bf3'
+          path: original
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test Lab and Factory candidate
+        run: |
+          set -euo pipefail
+          (cd lab; bash scripts/ci_fast_setup.sh >/dev/null 2>&1)
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts
+          for repo in lab original; do
+            (cd "$repo"; npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/$repo-npm.log" 2>&1; python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/$repo-tests.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^AssertionError:|^Ran |^FAILED|^SyntaxError:|^NameError:|^TypeError:|^AttributeError:|^KeyError:' "$RUNNER_TEMP/$repo-tests.log"; exit 1; }; grep -E '^Ran |^OK' "$RUNNER_TEMP/$repo-tests.log")
+          done
+      - name: Actual selected short native render and measured final frame coverage
+        working-directory: original
+        run: |
+          set -euo pipefail
+          python -m py_compile matrix_v85.py engine_v72/factory_native_visuals.py engine_v72/stage1_cinema.py engine_v72/ms50_hindi_semantics.py engine_v72/factory_visual_coverage.py
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          python - <<'PY'
+          import os,subprocess
+          from pathlib import Path
+          from engine_v72 import factory_native_visuals as f
+          from engine_v72.factory_visual_coverage import probe_video_frames,segment_receipt,summarize_actual_segments,aggregate_final_coverage
+          from engine_v72.stage1_cinema import render_stage1_phase_sequence
+          from engine_v72.graphics_and_ui import _open_ff_pipe,_save_tail
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          txt="अगर कुछ भी नहीं होता तो क्या होता"
+          words=[dict(word=w,start=i*.4,end=i*.4+.35,probability=.99) for i,w in enumerate(txt.split())]
+          ph={"entry_title":"अगर कुछ भी नहीं होता","_factory_visual_topic":"Origin of the universe","narration_hindi":txt,"voice_dur":len(words)*.4,"doc_chap_num":1,"is_intro":False,"is_outro":False,"is_iceberg":False}
+          cues=f.plan_exact(ph,words)
+          assert len(cues)==1 and cues[0].get("related_context") and cues[0]["row"]["id"]=="ms50-original-astro-distant-galaxy-exact"
+          root=Path(os.environ["RUNNER_TEMP"])/"semantic-proof";root.mkdir()
+          chosen=f.render_native(f._cue_record(cues[0],1,0),5,root/"related")
+          assert chosen["source"]=="factory_verified_native_3d" and "Related 3D context" in chosen["desc_credit"]
+          assert probe_video_frames(chosen["path"])==5
+          state={"factory_priority_plan":[dict(chosen,_factory_start_frame=0,_factory_end_frame=5,_factory_cue=f._cue_record(cues[0],1,0))],"factory_visual_voice_start":0.,"factory_priority_attempted":True}
+          segs=[];seo=[]
+          def forbid(*a,**k):raise AssertionError("Legacy path used")
+          assembled=root/"assembled";assembled.mkdir()
+          render_stage1_phase_sequence(ph,1,str(assembled),[chosen],5/30,0.,"",{"last_bgr":None},segs,[],set(),seo,[],str,_open_ff_pipe,forbid,_save_tail,forbid,forbid,state)
+          assert len(segs)==1 and probe_video_frames(segs[0])==5
+          record=state["factory_coverage_emitted"][os.path.abspath(segs[0])]
+          assert record["item"]["related_context"]
+          other=root/"other.mp4"
+          subprocess.run(["ffmpeg","-y","-v","error","-f","lavfi","-i","color=c=navy:s=1920x1080:r=30","-frames:v","5","-c:v","libx264","-preset","fast","-pix_fmt","yuv420p",str(other)],check=True)
+          concat=root/"concat.txt";concat.write_text("file '"+str(Path(segs[0]).resolve())+"'\nfile '"+str(other)+"'\n")
+          shard=root/"shard.mp4";subprocess.run(["ffmpeg","-y","-v","error","-f","concat","-safe","0","-i",str(concat),"-c","copy",str(shard)],check=True)
+          receipts=[segment_receipt(segs[0],record["item"],record["planned_frames"]),segment_receipt(other,None)]
+          report=summarize_actual_segments([segs[0],str(other)],receipts,shard)
+          final=aggregate_final_coverage([report],shard)
+          assert report["status"]=="verified" and final["status"]=="verified" and final["native_related_percent"]==50.0 and final["total_frames"]==10
+          active=[r for r in WINDOWS if r.get("qualification")=="LOCAL_MOTION_VERIFIED"]
+          assert len(active)==168 and all(verified_native_source(r,Path("style_engine_50")) for r in active)
+          print("HINDI_ABSTRACT_NEGATION_RELATED_ACTUAL_5F=PASS")
+          print("FINAL_FRAME_WEIGHTED_COVERAGE_50_PERCENT=PASS")
+          print("ORIGINAL_VERIFIED_NATIVE_ROWS=168")
+          PY
