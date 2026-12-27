@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: habiburmunshi314-eng/content-factory-lab
-          ref: 'add78f9639516050931cc98562566cec50f56693'
+          ref: '0a1a86f3b1d413a488677847fcb26e0b9d5f83d4'
           token: ${{ secrets.LAB_REPO_PAT }}
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -30,7 +30,7 @@ jobs:
           ffmpeg -version | head -n 1
           npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/npm.log" 2>&1
           pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts
-          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/tests.log" 2>&1 || { grep -E '^(ERROR|FAIL):|^Ran |^FAILED' "$RUNNER_TEMP/tests.log"; exit 1; }
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/tests.log" 2>&1 || { grep -E '^(ERROR|FAIL):|^Ran |^FAILED|^SyntaxError:|^ImportError:|^ModuleNotFoundError:' "$RUNNER_TEMP/tests.log"; exit 1; }
           grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/tests.log"
           python -m venv "$RUNNER_TEMP/asr"
           "$RUNNER_TEMP/asr/bin/python" -m pip install -q -r scripts/ms50_asr_requirements.txt
@@ -67,7 +67,7 @@ jobs:
               assert hashlib.sha256(p.read_bytes()).hexdigest()==before
               rows.append(row)
               print('LAB_ACOUSTIC_REPLAY='+str(i)+':'+str(int(row['valid']))+':'+str(row.get('words',0)),flush=True)
-          result={'source':'add78f9639516050931cc98562566cec50f56693','rows':rows}
+          result={'source':'0a1a86f3b1d413a488677847fcb26e0b9d5f83d4','rows':rows}
           body={'message':'Private acoustic recovery proof from unchanged biology WAVs','branch':'lab-dec27-native-compat-acoustic-retry','content':base64.b64encode(json.dumps(result,ensure_ascii=False,indent=2).encode()).decode()}
           r=subprocess.run(['gh','api','--method','PUT','repos/habiburmunshi314-eng/content-factory-lab/contents/diagnostics/native-compat-acoustic-dec27/replay.json','--input','-'],input=json.dumps(body),text=True,capture_output=True)
           assert r.returncode==0,'private report upload failed'
