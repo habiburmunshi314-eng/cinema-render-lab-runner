@@ -1,0 +1,71 @@
+name: Final measured acoustic recovery proof
+on:
+  push:
+    branches: [lab-dec27-native-compat-acoustic-proof]
+    paths: [.github/workflows/lab-dec27-final-acoustic-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.event.head_commit.message == 'Verify final disjoint acoustic recovery on unchanged speech' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '555225b0ac63209ed420f91eef3babc8d666f23d'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: '8062255268f46aeccb5b9a8a39aa0304d9f0a7fb'
+          path: original
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Lab and Original tests; same exact recovery module
+        run: |
+          set -euo pipefail
+          cmp lab/engine_v72/ms50_timed_cues.py original/engine_v72/ms50_timed_cues.py
+          (cd original && bash scripts/ci_fast_setup.sh) >/dev/null 2>&1
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts
+          (cd lab && python -B -m unittest discover -s tests -v) >"$RUNNER_TEMP/lab-tests.log" 2>&1 || { grep -E '^(ERROR|FAIL):|^Ran |^FAILED|^AssertionError:' "$RUNNER_TEMP/lab-tests.log"; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/lab-tests.log"
+          (cd original && python -B -m unittest discover -s tests -v) >"$RUNNER_TEMP/factory-tests.log" 2>&1 || { grep -E '^(ERROR|FAIL):|^Ran |^FAILED|^AssertionError:' "$RUNNER_TEMP/factory-tests.log"; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/factory-tests.log"
+      - name: Actual remaining speech recovered without changing audio
+        working-directory: original
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-cloud
+          test "$(gh api repos/$pvt --jq .private)" = true
+          gh release download tmp-matrix-52085033110 -R "$pvt" -p prep_bundle.tar
+          tar -xf prep_bundle.tar
+          python -m venv "$RUNNER_TEMP/asr"
+          "$RUNNER_TEMP/asr/bin/python" -m pip install -q -r scripts/ms50_asr_requirements.txt
+          "$RUNNER_TEMP/asr/bin/python" -m scripts.ms50_prepare_local_asr "$RUNNER_TEMP/asr-model" >/dev/null
+          export MS50_ASR_PYTHON="$RUNNER_TEMP/asr/bin/python" MS50_ASR_MODEL_DIR="$RUNNER_TEMP/asr-model" MS50_ASR_LANGUAGE=hi
+          python - <<'PY'
+          import json,pathlib,subprocess,hashlib,os,base64
+          from engine_v72.ms50_timed_cues import transcribe_final_wav,validate_word_timeline
+          st=json.loads(pathlib.Path('matrix_bundle/prep_state.json').read_text())
+          ph=st["phases"][3];p=pathlib.Path(ph["wav_path"])
+          before=hashlib.sha256(p.read_bytes()).hexdigest()
+          assert before=="559449f75971b5dbe18fcbe5a43fa7ad7a01e450e7150c7518cb2db58a5df2a5"
+          d=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(p)]))
+          words=validate_word_timeline(transcribe_final_wav(p,profile="window6_disjoint"),d,ph["narration_hindi"])
+          assert hashlib.sha256(p.read_bytes()).hexdigest()==before
+          print("FACTORY_REMAINING_SAVED_AUDIO_VALID="+str(len(words)))
+          print("FACTORY_VOICE_HASH_UNCHANGED=1")
+          result={"source":"8062255268f46aeccb5b9a8a39aa0304d9f0a7fb","profile":"window6_disjoint","word_count":len(words),"sha256":before,"strict_validation":True}
+          body={"message":"Private final saved acoustic proof","branch":"factory-dec27-final-acoustic-window","content":base64.b64encode(json.dumps(result,indent=2).encode()).decode()}
+          r=subprocess.run(["gh","api","--method","PUT","repos/habiburmunshi314-eng/content-factory-cloud/contents/diagnostics/native-compat-related-dec27/final-acoustic.json","--input","-"],input=json.dumps(body),text=True,capture_output=True)
+          assert r.returncode==0
+          PY
