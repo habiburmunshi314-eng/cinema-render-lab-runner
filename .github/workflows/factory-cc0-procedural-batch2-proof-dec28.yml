@@ -1,0 +1,50 @@
+name: Final CC0 procedural integration
+on:
+  push:
+    branches: [factory-cc0-procedural-batch2-proof-dec28]
+    paths: [.github/workflows/factory-cc0-procedural-batch2-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  integration:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-cc0-procedural-batch2-proof-dec28' && github.event.head_commit.message == 'Verify final CC0 procedural integration and CPU guard' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: 'aaf47527829a522693f3b32adbf12b31fa1e4a1b'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: '194c7c0d0503ee0c00b11cc760a957e2058ed8bb'
+          path: original
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify Lab and Original integration without repeated scene renders
+        run: |
+          set -euo pipefail
+          (cd lab; bash scripts/ci_fast_setup.sh >/dev/null 2>&1)
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts
+          for repo in lab original; do
+            (cd "$repo"; npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/$repo-npm.log" 2>&1; python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/$repo-cc0.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^AssertionError:|^Ran |^FAILED' "$RUNNER_TEMP/$repo-cc0.log"; exit 1; }; grep -E '^Ran |^OK' "$RUNNER_TEMP/$repo-cc0.log"; python - <<'PY'
+          from pathlib import Path
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.ms50_cc0_procedural_rows import ROWS
+          active=[r for r in WINDOWS if r.get("qualification")=="LOCAL_MOTION_VERIFIED"]
+          assert len(ROWS)==14 and len(active)==120
+          assert all(verified_native_source(r,Path("style_engine_50")) for r in active)
+          print("VERIFIED_NATIVE_ROWS=120; NEW_CC0=14")
+          PY
+            )
+          done
