@@ -1,0 +1,89 @@
+name: CC0 procedural planet geology modes
+on:
+  push:
+    branches: [lab-dec28-cc0-planet-geology-v3-proof]
+    paths: [.github/workflows/lab-dec28-cc0-planet-geology-v3-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-dec28-cc0-planet-geology-v3-proof' && github.event.head_commit.message == 'Verify corrected atmospheric state and CC0 planetary modes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '60395a97219e57b90b1622a2a247e081d79ed960'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Source physics and three actual native five-frame proofs
+        working-directory: lab
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >"$RUNNER_TEMP/setup.log" 2>&1
+          pip install -q Pillow numpy
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/npm.log" 2>&1
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          timeout 180 node style_engine_50/styles/cc0-procedural-planet-tectonics/demo/verify.mjs >"$RUNNER_TEMP/physics.log" 2>&1 || { tail -n 12 "$RUNNER_TEMP/physics.log"; exit 1; }
+          echo "PLANET_SOURCE_CORE=PASS"
+          mkdir -p style_engine_50/_case_assets
+          cd style_engine_50
+          export MS50_RENDER_RESUME=0
+          for subject in conceptual_planet_tectonic_plates conceptual_planet_air_circulation fictional_planetary_biomes; do
+            printf '{"caseTitle":"Fictional planetary mode","cueSubject":"%s","cueAssertion":"illustrative","photos":[],"nativeSlot":false}' "$subject" > _case_assets/cc0-planet-proof.json
+            start=$(date +%s)
+            timeout 300 node core/render/render-video.mjs cc0-procedural-planet-tectonics --aspect 16:9 --fps 30 --duration .1666666667 --stretch --documentary --payload /_case_assets/cc0-planet-proof.json --workers 1 --clip-start 0 --clip-end .1666666667 --out "$RUNNER_TEMP/$subject.mp4" >"$RUNNER_TEMP/render-$subject.log" 2>&1 || { echo "NATIVE_RENDER_FAILED=$subject"; tail -n 9 "$RUNNER_TEMP/render-$subject.log"; exit 1; }
+            elapsed=$(( $(date +%s)-start ))
+            printf "%s=%s\n" "$subject" "$elapsed" >>"$RUNNER_TEMP/timings.txt"
+            echo "$subject: $elapsed s"
+          done
+          cd ..
+          python - <<'PY'
+          import os,json,hashlib,subprocess
+          from pathlib import Path
+          import numpy as np
+          from PIL import Image,ImageDraw
+          temp=Path(os.environ["RUNNER_TEMP"])
+          subjects=["conceptual_planet_tectonic_plates","conceptual_planet_air_circulation","fictional_planetary_biomes"]
+          timing=dict(x.split('=') for x in (temp/'timings.txt').read_text().splitlines())
+          sheet=Image.new('RGB',(960,900),(11,15,24));draw=ImageDraw.Draw(sheet)
+          results={}
+          for i,sid in enumerate(subjects):
+              p=temp/(sid+'.mp4')
+              s=json.loads(subprocess.check_output(['ffprobe','-v','error','-count_frames','-show_streams','-of','json',str(p)]))['streams']
+              assert len(s)==1 and s[0]['width']==1920 and s[0]['height']==1080 and s[0]['r_frame_rate']=='30/1' and int(s[0]['nb_read_frames'])==5
+              raw=np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-i',str(p),'-f','rawvideo','-pix_fmt','rgb24','pipe:1']),dtype=np.uint8).reshape(5,1080,1920,3)
+              gr=np.array([np.asarray(Image.fromarray(a).convert('L').resize((64,36)),dtype=float) for a in raw])
+              mad=float(np.mean(abs(gr[4]-gr[0]))); assert mad>.05 and min(np.ptp(a) for a in gr)>12
+              results[sid]={"elapsed":int(timing[sid]),"mad_64x36":mad,"frames":5,"fps":30,"dimensions":[1920,1080]}
+              draw.text((8,i*300+6),sid,fill='white')
+              for k,j in enumerate((0,4)):sheet.paste(Image.fromarray(raw[j]).resize((480,270)),(480*k,i*300+25))
+          d=Path('style_engine_50/styles/cc0-procedural-planet-tectonics/demo')
+          hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in d.iterdir() if p.is_file()}
+          report={"source_files_sha256":hashes,"canonical_index":hashlib.sha256((d/'index.html').read_bytes().rstrip(b"\n")+b"\n").hexdigest(),"source_generator_checks":"pass","modes":results,"run":os.environ['GITHUB_RUN_ID']}
+          print("PLANET_NATIVE_5F_MODES=3",results)
+          sheet.save(temp/'contact.jpg',quality=90);(temp/'report.json').write_text(json.dumps(report,indent=2))
+          PY
+      - name: Store private proof only
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-lab
+          test "$(gh api repos/$pvt --jq .private)" = true
+          for name in report.json contact.jpg; do
+            NAME="$name" python - <<'PY'
+          import os,pathlib,base64,json
+          temp=pathlib.Path(os.environ["RUNNER_TEMP"]);name=os.environ["NAME"]
+          (temp/"upload.json").write_text(json.dumps({"message":"Private CC0 planet modes actual proof","branch":"lab-dec28-cc0-planet-geology-v3-proof","content":base64.b64encode((temp/name).read_bytes()).decode()}))
+          PY
+            gh api --method PUT "repos/$pvt/contents/diagnostics/cc0-planet-geology-v3-dec28/$name" --input "$RUNNER_TEMP/upload.json" >/dev/null
+          done
