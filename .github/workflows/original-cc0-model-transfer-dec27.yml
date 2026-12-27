@@ -1,0 +1,65 @@
+name: Verify visual integration and transfer real CC0 packs
+on:
+  push:
+    branches: ["lab-original-cc0-model-transfer-dec27"]
+    paths: [".github/workflows/original-cc0-model-transfer-dec27.yml"]
+permissions:
+  contents: read
+jobs:
+  stage:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-original-cc0-model-transfer-dec27' && github.event.head_commit.message == 'Verify integration guards and materialize all pinned CC0 model packs' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 19e6c730f0c2e4c3f9d664d5974e1dfea9f2b899
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: original
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check exact visual integration and materialize pinned assets
+        working-directory: original
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          python -B -m unittest discover -s tests -v
+          bash -n scripts/factory_native_setup.sh
+          python - <<'PY'
+          import hashlib,json,subprocess,os
+          from pathlib import Path
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.factory_native_visuals import ROOT,_pack
+          rows=[r for r in WINDOWS if r["qualification"]=="LOCAL_MOTION_VERIFIED"]
+          assert len(rows)==106 and len({r["style_id"] for r in rows})==68
+          assert all(verified_native_source(r,ROOT) for r in rows)
+          seen=set();selected=[];models=set();all_files=set()
+          for row in rows:
+              if not row.get("asset_pack") or row["style_id"] in seen:continue
+              seen.add(row["style_id"])
+              assets=_pack(row,ROOT)
+              assert assets
+              for a in assets:
+                  p=ROOT/"styles"/row["style_id"]/"demo/assets"/a["file"]
+                  assert hashlib.file_digest(p.open("rb"),"sha256").hexdigest()==a["sha256"]
+                  assert a["license"]=="CC0-1.0"
+                  selected.append(str(p.relative_to(Path.cwd())))
+                  all_files.add(a["sha256"])
+                  if p.suffix.lower() in (".glb",".gltf"):models.add(a["sha256"])
+          assert len(models)==12 and len(all_files)==47
+          assert all(verified_native_source(r,ROOT) for r in rows)
+          subprocess.run(["git","add","--",*selected],check=True)
+          changes=subprocess.check_output(["git","diff","--cached","--name-status"],text=True).strip().splitlines()
+          assert len(changes)==len(selected) and all(l.startswith("A\t") and "/demo/assets/" in l for l in changes)
+          print("ACTUAL_CC0_MODEL_PACKS_VERIFIED=12_UNIQUE_MODELS:47_UNIQUE_FILES")
+          print("ACTUAL_ASSET_PATHS="+str(len(selected)))
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Materialize verified CC0 model packs with exact checksums' >/dev/null
+          git push origin HEAD:refs/heads/visual-transfer-dec27-candidate >/dev/null 2>&1
+          echo "CC0_CANDIDATE_PUSHED=$(git rev-parse HEAD)"
