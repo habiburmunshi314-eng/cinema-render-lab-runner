@@ -1,0 +1,105 @@
+name: Saved Hindi speech and science scene proof
+on:
+  push:
+    branches: [factory-science-context-proof-dec28]
+    paths: [.github/workflows/factory-science-context-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-science-context-proof-dec28' && github.event.head_commit.message == 'Verify saved speech selection and original science scenes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '109794135b2a12b9c0013e6d24b725ed25e318f9'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 'dd08ff110fb495ff13e6aa87b0fb3516ed0485c1'
+          path: original
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/cinema-render-worker
+          ref: '2d4d03d7d62a5f1526a802f8a2da97b4599f5509'
+          path: worker
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test Lab and Factory candidate
+        run: |
+          set -euo pipefail
+          (cd lab; bash scripts/ci_fast_setup.sh >/dev/null 2>&1)
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
+          for repo in lab original; do
+            (cd "$repo"; npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/$repo-npm.log" 2>&1; python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/$repo-tests.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^AssertionError:|^Ran |^FAILED|^SyntaxError:|^NameError:|^TypeError:|^AttributeError:|^KeyError:' "$RUNNER_TEMP/$repo-tests.log"; exit 1; }; grep -E '^Ran |^OK' "$RUNNER_TEMP/$repo-tests.log")
+          done
+      - name: Real voice cue replay and six actual native motion proofs
+        working-directory: original
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          PVT: habiburmunshi314-eng/content-factory-cloud
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$PVT --jq .private)" = true
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p "$RUNNER_TEMP/science-diagnostics"
+          for phase in 1 2 3 4 5; do
+            gh api "repos/$PVT/contents/diagnostics/guided-dec28/phase-$phase.json?ref=factory-guided-zero3d-diagnostic-private-dec28" --jq .content | base64 -d > "$RUNNER_TEMP/science-diagnostics/phase-$phase.json"
+          done
+          python - <<'PY'
+          import os,json,subprocess,base64,time
+          from pathlib import Path
+          from PIL import Image,ImageOps,ImageDraw
+          from engine_v72 import factory_native_visuals as f
+          from engine_v72.factory_visual_coverage import probe_video_frames
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          root=Path(os.environ['RUNNER_TEMP'])/'science-diagnostics'
+          choices={};summary=[]
+          for idx in range(1,6):
+              d=json.loads((root/f'phase-{idx}.json').read_text())
+              ph=dict(entry_title=d['title'],wiki_query=d['wiki_query'],_factory_visual_topic=d['topic'],voice_dur=d['voice_dur'],doc_chap_num=idx)
+              # Exact actual ASR word clock from diagnostic verified against saved WAV.
+              cues=f._plan_valid_words(ph,d['words'])
+              assert cues and all(0<=c['start']<c['end']<=round(d['voice_dur']*30)+1 for c in cues)
+              for c in cues:choices.setdefault(c.get('row',{}).get('id'),c)
+              n=sum(c['end']-c['start'] for c in cues)
+              summary.append(dict(phase=idx,matched=len(cues),planned_frames=n,total_frames=round(d['voice_dur']*30),ids=sorted(set(c['row']['id'] for c in cues))))
+              print(f'SAVED_PHASE={idx} CUES={len(cues)} PLANNED_3D_FRAMES={n}',flush=True)
+          selected=['science-empty-chamber-exact','science-casimir-plates-exact','science-marble-pairs-exact','science-excavation-analogy-exact','ms50-original-astro-distant-galaxy-exact','cc0-mach-zehnder-closed-exact']
+          assert all(id in choices for id in selected),str(set(selected)-set(choices))
+          canvas=Image.new('RGB',(1200,504),(8,15,24)); draw=ImageDraw.Draw(canvas)
+          for i,id in enumerate(selected):
+              cue=choices[id];item=f.render_native(f._cue_record(cue,90,i),5,root/'motion')
+              assert probe_video_frames(item['path'])==5 and f._motion(item['path'],5)
+              jpg=root/f'{i}.jpg'
+              subprocess.run(['ffmpeg','-y','-v','error','-i',item['path'],'-frames:v','1','-vf','scale=400:225',str(jpg)],check=True)
+              canvas.paste(Image.open(jpg).convert('RGB'),((i%3)*400,(i//3)*252))
+              draw.text(((i%3)*400+6,(i//3)*252+226),id,fill='white')
+              print(f'NATIVE_MOTION_PROOF={id}:5F:PASS',flush=True)
+          active=[r for r in WINDOWS if r.get('qualification')=='LOCAL_MOTION_VERIFIED']
+          assert len(active)==172 and all(verified_native_source(r,Path('style_engine_50')) for r in active)
+          canvas.save(root/'science-contact.jpg',quality=86)
+          report={'source': 'dd08ff110fb495ff13e6aa87b0fb3516ed0485c1', 'lab_source':'109794135b2a12b9c0013e6d24b725ed25e318f9','phases':summary,'actual_silent_proof':selected,'verified_catalog':len(active)}
+          (root/'science-proof.json').write_text(json.dumps(report,indent=2))
+          for file in ['science-contact.jpg','science-proof.json']:
+              body={'message':'Private science motion proof','branch':'factory-guided-zero3d-diagnostic-private-dec28','content':base64.b64encode((root/file).read_bytes()).decode()}
+              path='repos/'+os.environ['PVT']+'/contents/diagnostics/guided-dec28/'+file
+              for attempt in range(5):
+                  p=subprocess.run(['gh','api','--method','PUT',path,'--input','-'],input=json.dumps(body),text=True,capture_output=True)
+                  if p.returncode==0:break
+                  time.sleep(3+attempt)
+              else:raise RuntimeError('private proof upload failed')
+          print('REAL_SAVED_CUE_AND_NATIVE_MOTION_PROOF=PASS')
+          PY
