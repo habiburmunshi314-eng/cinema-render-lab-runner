@@ -1,0 +1,90 @@
+name: Verify isolated Factory priority and clean visual cuts
+on:
+  push:
+    branches: ["lab-factory-native-priority-proof-dec27"]
+    paths: [".github/workflows/lab-factory-native-priority-proof-dec27.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-factory-native-priority-proof-dec27' && github.event.head_commit.message == 'Verify isolated Factory primary-first exact visual route' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 66b2fbc43006bb515385183b20e331ef41a1cc02
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: original
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact visual dependencies
+        working-directory: original
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >"$RUNNER_TEMP/apt.log" 2>&1
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >>"$RUNNER_TEMP/apt.log" 2>&1
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/install.log" 2>&1
+          python -m pip -q install pillow numpy opencv-python-headless requests scipy onnxruntime >"$RUNNER_TEMP/py-install.log" 2>&1
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >>"$GITHUB_ENV"
+      - name: Offline priority and source contract
+        working-directory: original
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -v
+          python - <<'PY'
+          from pathlib import Path
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.ms50_cinematic_registry import SCENES
+          active=[r for r in WINDOWS if r.get("qualification")=="LOCAL_MOTION_VERIFIED"]
+          assert len(active)==106 and len({r["style_id"] for r in active})==68 and len(SCENES)==6
+          assert all(verified_native_source(r,Path("style_engine_50")) for r in active)
+          import py_compile
+          for f in ("matrix_v85.py","engine_v72/stage1_cinema.py","engine_v72/factory_native_visuals.py","engine_v72/exact_scene_6lane_v110.py"):
+              py_compile.compile(f,doraise=True)
+          print("FACTORY_PRIORITY_COMPILE_SOURCE=PASS")
+          PY
+          node style_engine_50/core/render/test-ms50-resume.mjs
+      - name: Actual native five frames through Factory stage1
+        working-directory: original
+        env:
+          FACTORY_NATIVE_VISUALS: '1'
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os,subprocess
+          from pathlib import Path
+          import numpy as np
+          from engine_v72.factory_native_visuals import render_native,plan_exact,_probe,_motion
+          from engine_v72.stage1_cinema import render_stage1_phase_sequence
+          from engine_v72.graphics_and_ui import _open_ff_pipe,_save_tail
+          ph={"entry_title":"Pendulum motion","voice_dur":3.0,"narration_hindi":"A pendulum motion swings slowly."}
+          words=[dict(word=w,start=i*.5,end=i*.5+.45,probability=.99) for i,w in enumerate(ph["narration_hindi"].split())]
+          cues=plan_exact(ph,words)
+          assert len(cues)==1 and cues[0]["start"]==15
+          folder=Path(os.environ["RUNNER_TEMP"])/"fixture"
+          item=render_native(cues[0],5,folder)
+          plan=[dict(item,_factory_start_frame=0,_factory_end_frame=5)]
+          outdir=folder/"assembled";outdir.mkdir()
+          trans={"last_bgr":np.full((1080,1920,3),[0,0,255],dtype=np.uint8)}
+          segs=[];creds=[];seo=[]
+          def forbid(*a,**kw):raise AssertionError("Legacy blend/normalizer called for native")
+          state={"factory_priority_plan":plan,"factory_visual_voice_start":0.0,"factory_priority_attempted":True}
+          render_stage1_phase_sequence(ph,0,str(outdir),[item],5/30,0.0,"",trans,segs,creds,set(),seo,[],str,_open_ff_pipe,forbid,_save_tail,forbid,forbid,state)
+          assert len(segs)==1 and _probe(segs[0],5) and _motion(segs[0],5)
+          def decode(p):
+              return np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",p,"-vf","scale=192:108","-f","rawvideo","-pix_fmt","rgb24","-"]),dtype=np.uint8).reshape(5,108,192,3).astype(np.int16)
+          a,b=decode(item["path"]),decode(segs[0])
+          error=float(np.abs(a-b).mean())
+          assert error<6,(error,)
+          assert float(np.abs(a[0]-b[0]).mean())<6
+          assert trans["last_bgr"] is None
+          print("FACTORY_NATIVE_ACTUAL_CLEAN_STAGE1=5:1920x1080:30:silent")
+          print("FACTORY_NATIVE_COLOR_MAD="+str(round(error,4)))
+          PY
