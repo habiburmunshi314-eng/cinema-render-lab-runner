@@ -1,0 +1,78 @@
+name: CC0 procedural original downtown private five-frame proof
+on:
+  push:
+    branches: [cc0-original-downtown-dec28-v2-proof]
+    paths: [.github/workflows/cc0-original-downtown-dec28-v2-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/cc0-original-downtown-dec28-v2-proof' && github.event.head_commit.message == 'Verify isolated CC0 original downtown 5F' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '88ebc3f8bb36b0a22c53c4c5d78606b30e264c7a'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Five-frame production renderer and private proof
+        working-directory: lab
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q numpy Pillow
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/npm-downtown.log" 2>&1
+          export CHROME_PATH=$(command -v google-chrome || command -v chromium)
+          mkdir -p style_engine_50/_case_assets
+          printf '%s' '{"cueSubject":"fictional_modern_downtown_street","cueAssertion":"illustrative","photos":[]}' > style_engine_50/_case_assets/cc0-original-downtown.json
+          export PROOF="$RUNNER_TEMP/downtown-proof"
+          mkdir -p "$PROOF"
+          python - <<'PY'
+          import os,time,subprocess,json,hashlib,pathlib
+          import numpy as np
+          from PIL import Image,ImageDraw
+          out=pathlib.Path(os.environ["PROOF"]);mp4=out/"five.mp4"
+          before=time.monotonic()
+          run=subprocess.run(["node","style_engine_50/core/render/render-video.mjs","cc0-original-downtown-street","--duration",str(5/30),"--documentary","--payload","/_case_assets/cc0-original-downtown.json","--workers","1","--fps","30","--out",str(mp4)],timeout=350,capture_output=True,text=True)
+          elapsed=round(time.monotonic()-before,2)
+          if run.returncode:
+              print("DOWNTOWN_RENDER_FAILED",run.stderr[-500:]);raise SystemExit(1)
+          probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-count_frames","-select_streams","v:0","-show_entries","stream=width,height,r_frame_rate,nb_read_frames","-of","json",str(mp4)]))["streams"][0]
+          assert tuple(probe[k] for k in ('width','height','r_frame_rate','nb_read_frames'))==(1920,1080,'30/1','5'),probe
+          dat=np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",str(mp4),"-f","rawvideo","-pix_fmt","rgb24","pipe:1"]),dtype=np.uint8).reshape(-1,1080,1920,3)
+          motion=[round(float(np.abs(dat[i].astype(np.int16)-dat[i-1].astype(np.int16)).mean()),4) for i in range(1,5)]
+          std=[round(float(x.std()),3) for x in dat]
+          assert min(std)>8 and min(motion)>0.05,(motion,std)
+          board=Image.new("RGB",(960,810),(16,19,18))
+          for i,im in enumerate(dat):board.paste(Image.fromarray(im).resize((480,270)),((i%2)*480,(i//2)*270))
+          board.save(out/"contact.jpg",quality=92)
+          d=pathlib.Path("style_engine_50/styles/cc0-original-downtown-street/demo")
+          hs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in d.iterdir() if p.is_file()}
+          report={"candidate":"88ebc3f8bb36b0a22c53c4c5d78606b30e264c7a","run_id":os.environ["GITHUB_RUN_ID"],"probe":probe,"actual_consecutive_frames":5,"motion_mae":motion,"frame_std":std,"total_render_seconds_including_boot_and_preflight":elapsed,"source_canonical_sha256":hashlib.sha256((d/"index.html").read_bytes().rstrip(b"\n")+b"\n").hexdigest(),"support_files_sha256":hs}
+          (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("DOWNTOWN_5F_PASS",elapsed,motion,std)
+          PY
+      - name: Store private proof
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-lab
+          test "$(gh api repos/$pvt --jq .private)" = true
+          for file in contact.jpg report.json; do
+            FILE="$file" python - <<'PY'
+          import json,base64,os,pathlib
+          f=os.environ["FILE"];p=pathlib.Path(os.environ["RUNNER_TEMP"])/"downtown-proof"/f
+          pathlib.Path(os.environ["RUNNER_TEMP"]+"/downtown-proof-payload.json").write_text(json.dumps({"message":"Private actual original downtown proof "+f,"branch":"lab-cc0-original-downtown-dec28-v2-proof","content":base64.b64encode(p.read_bytes()).decode()}))
+          PY
+            gh api --method PUT "repos/$pvt/contents/diagnostics/cc0-original-downtown-dec28-v2/$file" --input "$RUNNER_TEMP/downtown-proof-payload.json" >/dev/null
+          done
