@@ -1,0 +1,52 @@
+name: CC0 procedural geometry isolated five-frame proof
+on:
+  push:
+    branches: [pathtrace-cc0-5f-proof-dec28]
+    paths: [.github/workflows/pathtrace-cc0-5f-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/pathtrace-cc0-5f-proof-dec28' && github.event.head_commit.message == 'Proof isolated CC0 procedural geometry and optics native five-frame candidates' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: 'f3face42b62c2d3502eca27252ab7bb9ab01e4b7'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Actual five-frame native render
+        working-directory: lab
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q numpy Pillow
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/pathtrace-npm.log" 2>&1
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          python -B scripts/cc0_pathtrace_proof.py
+      - name: Store private proofs
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-lab
+          test "$(gh api repos/$pvt --jq .private)" = true
+          for file in contact.jpg report.json; do
+            test -f "$RUNNER_TEMP/pathtrace-proof/$file" || continue
+            python - "$file" <<'PY'
+          import json,base64,os,pathlib,sys
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"pathtrace-proof"/sys.argv[1]
+          pathlib.Path(os.environ["RUNNER_TEMP"]+"/pathtrace-put.json").write_text(json.dumps({"message":"Private actual CC0 pathtrace-derived proof","branch":"lab-cc0-pathtrace-derived-proof","content":base64.b64encode(p.read_bytes()).decode()}))
+          PY
+            gh api --method PUT "repos/$pvt/contents/diagnostics/cc0-pathtrace-derived/$file" --input "$RUNNER_TEMP/pathtrace-put.json" >/dev/null
+          done
