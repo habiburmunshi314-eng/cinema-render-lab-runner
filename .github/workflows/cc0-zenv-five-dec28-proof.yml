@@ -1,0 +1,87 @@
+name: Five procedural ZENV private proofs
+on:
+  push:
+    branches: [cc0-zenv-five-dec28-proof]
+    paths: [.github/workflows/cc0-zenv-five-dec28-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/cc0-zenv-five-dec28-proof' && github.event.head_commit.message == 'Verify isolated ZENV procedural 5F batch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '1767e448ec43bb0aa00cdf4c151de94bee494915'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Production renderer five frames per original candidate
+        working-directory: lab
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q numpy Pillow
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/npm-zenv.log" 2>&1
+          export CHROME_PATH=$(command -v google-chrome || command -v chromium)
+          mkdir -p style_engine_50/_case_assets
+          export PROOF="$RUNNER_TEMP/zenv-proof"
+          mkdir -p "$PROOF"
+          python - <<'PY'
+          import os,time,subprocess,json,hashlib,pathlib
+          import numpy as np
+          from PIL import Image,ImageDraw
+          out=pathlib.Path(os.environ["PROOF"])
+          results=[]
+          for style,subject in [["cc0-zenv-cave-stalactites","fictional_limestone_stalactite_cavern"],["cc0-zenv-basalt-column-coast","illustrative_basalt_column_coast"],["cc0-zenv-fungus-forest-macro","illustrative_forest_floor_mushrooms"],["cc0-zenv-medieval-masonry-arch","illustrative_weathered_medieval_stone_arch"],["cc0-zenv-antique-potion-vials","fictional_antique_potion_vials"]]:
+              mp4=out/(style+".mp4")
+              payload=pathlib.Path("style_engine_50/_case_assets")/(style+".json")
+              payload.write_text(json.dumps({"cueSubject":subject,"cueAssertion":"illustrative","photos":[]}))
+              before=time.monotonic()
+              try:
+                  run=subprocess.run(["node","style_engine_50/core/render/render-video.mjs",style,"--duration",str(5/30),"--documentary","--payload","/_case_assets/"+payload.name,"--workers","1","--fps","30","--out",str(mp4)],timeout=240,capture_output=True,text=True)
+                  elapsed=round(time.monotonic()-before,2)
+                  if run.returncode: raise RuntimeError(run.stderr[-400:])
+                  probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-count_frames","-select_streams","v:0","-show_entries","stream=width,height,r_frame_rate,nb_read_frames","-of","json",str(mp4)]))["streams"][0]
+                  assert tuple(probe[k] for k in ('width','height','r_frame_rate','nb_read_frames'))==(1920,1080,'30/1','5'),probe
+                  dat=np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",str(mp4),"-f","rawvideo","-pix_fmt","rgb24","pipe:1"]),dtype=np.uint8).reshape(-1,1080,1920,3)
+                  motion=[round(float(np.abs(dat[i].astype(np.int16)-dat[i-1].astype(np.int16)).mean()),4) for i in range(1,5)]
+                  std=[round(float(x.std()),3) for x in dat]
+                  board=Image.new("RGB",(960,810),(16,19,18))
+                  for i,im in enumerate(dat):board.paste(Image.fromarray(im).resize((480,270)),((i%2)*480,(i//2)*270))
+                  board.save(out/(style+".jpg"),quality=92)
+                  d=pathlib.Path("style_engine_50/styles")/style/"demo"
+                  hs={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in d.iterdir() if p.is_file()}
+                  result={"style":style,"subject":subject,"candidate":"1767e448ec43bb0aa00cdf4c151de94bee494915","run_id":os.environ["GITHUB_RUN_ID"],"probe":probe,"actual_consecutive_frames":5,"motion_mae":motion,"frame_std":std,"total_render_seconds_including_boot_and_preflight":elapsed,"source_canonical_sha256":hashlib.sha256((d/"index.html").read_bytes().rstrip(b"\n")+b"\n").hexdigest(),"support_files_sha256":hs,"technical_pass":min(std)>8 and min(motion)>.05}
+                  print("ZENV_5F",style,result["technical_pass"],elapsed,motion)
+              except Exception as exc:
+                  result={"style":style,"subject":subject,"technical_pass":False,"error":str(exc)[:400]}
+                  print("ZENV_FAIL",style,str(exc)[:400])
+              results.append(result)
+          (out/"report.json").write_text(json.dumps(results,indent=2)+"\n")
+          PY
+      - name: Store private actual proofs
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-lab
+          test "$(gh api repos/$pvt --jq .private)" = true
+          shopt -s nullglob
+          for path in "$RUNNER_TEMP/zenv-proof/"*.jpg "$RUNNER_TEMP/zenv-proof/report.json"; do
+            file=$(basename "$path")
+            FILE="$file" python - <<'PY'
+          import json,base64,os,pathlib
+          f=os.environ["FILE"];p=pathlib.Path(os.environ["RUNNER_TEMP"])/"zenv-proof"/f
+          pathlib.Path(os.environ["RUNNER_TEMP"]+"/zenv-proof-payload.json").write_text(json.dumps({"message":"Private actual ZENV proof "+f,"branch":"lab-cc0-zenv-five-dec28-proof","content":base64.b64encode(p.read_bytes()).decode()}))
+          PY
+            gh api --method PUT "repos/$pvt/contents/diagnostics/cc0-zenv-five-dec28/$file" --input "$RUNNER_TEMP/zenv-proof-payload.json" >/dev/null
+          done
