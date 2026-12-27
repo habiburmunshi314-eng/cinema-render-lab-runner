@@ -1,0 +1,31 @@
+name: Original Factory numeric voice progress proof
+on:
+  push:
+    branches: [factory-live-voice-progress-proof]
+    paths: [.github/workflows/factory-live-voice-progress-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-live-voice-progress-proof' && github.event.head_commit.message == 'Verify live voice progress without providers' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: '3c159e9f9b8fe662fd3a1a02497932180f8b52c3'
+          path: original
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Real code with fake speech and local WAV fixtures only
+        working-directory: original
+        run: |
+          set -euo pipefail
+          pip install -q numpy requests Pillow scipy json-repair edge-tts
+          python -B -m py_compile engine_v72/voice_and_whisper.py engine_v72/disrupt_voice_pacer.py engine_v72/security_squad_v92.py
+          python -B -m unittest discover -s tests -p 'test_factory_voice_progress.py' -v >"$RUNNER_TEMP/voice-progress.log" 2>&1 || { grep -E '^(ERROR|FAIL):|^Ran |^FAILED|^AssertionError:|^SyntaxError:|^ImportError:|^ModuleNotFoundError:|^AttributeError:|^NameError:|^TypeError:' "$RUNNER_TEMP/voice-progress.log"; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/voice-progress.log"
