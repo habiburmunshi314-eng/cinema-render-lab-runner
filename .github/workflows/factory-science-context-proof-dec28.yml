@@ -7,21 +7,21 @@ permissions:
   contents: read
 jobs:
   proof:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-science-context-proof-dec28' && github.event.head_commit.message == 'Verify saved speech selection and original science scenes v2' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-science-context-proof-dec28' && github.event.head_commit.message == 'Verify saved speech selection and original science scenes v3' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           repository: habiburmunshi314-eng/content-factory-lab
-          ref: 'cabe1d01dc05cd944f6fbefbabd6032128423a82'
+          ref: 'd693396e4187a79ffb0b7f00f35e4b93e2d4adec'
           path: lab
           token: ${{ secrets.LAB_REPO_PAT }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: habiburmunshi314-eng/content-factory-cloud
-          ref: '1049427637ab04c23954b6abf80cd006823b77f5'
+          ref: '6d42ca9174d6f5d977ca3dfbb7232c17fabca65e'
           path: original
           token: ${{ secrets.LAB_REPO_PAT }}
           persist-credentials: false
@@ -91,7 +91,7 @@ jobs:
           active=[r for r in WINDOWS if r.get('qualification')=='LOCAL_MOTION_VERIFIED']
           assert len(active)==172 and all(verified_native_source(r,Path('style_engine_50')) for r in active)
           canvas.save(root/'science-contact.jpg',quality=86)
-          report={'source': '1049427637ab04c23954b6abf80cd006823b77f5', 'lab_source':'cabe1d01dc05cd944f6fbefbabd6032128423a82','phases':summary,'actual_silent_proof':selected,'verified_catalog':len(active)}
+          report={'source': '6d42ca9174d6f5d977ca3dfbb7232c17fabca65e', 'lab_source':'d693396e4187a79ffb0b7f00f35e4b93e2d4adec','phases':summary,'actual_silent_proof':selected,'verified_catalog':len(active)}
           (root/'science-proof.json').write_text(json.dumps(report,indent=2))
           for file in ['science-contact.jpg','science-proof.json']:
               body={'message':'Private science motion proof','branch':'factory-guided-zero3d-diagnostic-private-dec28','content':base64.b64encode((root/file).read_bytes()).decode()}
