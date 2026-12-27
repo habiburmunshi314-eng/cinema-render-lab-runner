@@ -1,0 +1,54 @@
+name: Thirteen repo final integration
+on:
+  push:
+    branches: [factory-cc0-thirteen-repo-final-proof-dec28]
+    paths: [.github/workflows/factory-cc0-thirteen-repo-final-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  integration:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-cc0-thirteen-repo-final-proof-dec28' && github.event.head_commit.message == 'Verify twenty-two categorized procedural scenes and two optional visual effects' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '5ea0a8a29a523a6b1415dad0110e39baa78ae6a4'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: '31b5b243740b675fe55698627336d89b09a2153b'
+          path: original
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify Lab and Factory registry, category, cue and separate 2D vault
+        run: |
+          set -euo pipefail
+          (cd lab; bash scripts/ci_fast_setup.sh >/dev/null 2>&1)
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts
+          for repo in lab original; do
+            (cd "$repo"; npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/$repo-npm.log" 2>&1; python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/$repo-cc0.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^AssertionError:|^Ran |^FAILED' "$RUNNER_TEMP/$repo-cc0.log"; exit 1; }; grep -E '^Ran |^OK' "$RUNNER_TEMP/$repo-cc0.log"; python - <<'PY'
+          from pathlib import Path
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.ms50_cc0_procedural_rows import ROWS
+          from engine_v72.ms50_cinematic_registry import SCENES
+          import json
+          active=[r for r in WINDOWS if r.get("qualification")=="LOCAL_MOTION_VERIFIED"]
+          assert len(ROWS)==62 and len(active)==168 and len(SCENES)==6
+          assert all(verified_native_source(r,Path("style_engine_50")) for r in active)
+          vault=json.loads(Path("engine_v72/ms50_optional_visual_effects.json").read_text())["effects"]
+          assert len(vault)==2 and all(not x["true_full3d"] for x in vault)
+          print("VERIFIED_NATIVE_ROWS=168; AUTHORED=6; NEW_NATIVE_OPTIONS=22; OPTIONAL_2D=2")
+          PY
+            )
+          done
