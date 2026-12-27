@@ -1,0 +1,85 @@
+name: Verify visual integration and transfer real CC0 packs
+on:
+  push:
+    branches: ["lab-original-cc0-targeted-recovery-dec27"]
+    paths: [".github/workflows/original-cc0-targeted-recovery-dec27.yml"]
+permissions:
+  contents: read
+jobs:
+  stage:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-original-cc0-targeted-recovery-dec27' && github.event.head_commit.message == 'Recover individually verified CC0 packs with bounded transport retries' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 19e6c730f0c2e4c3f9d664d5974e1dfea9f2b899
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: original
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check exact visual integration and materialize pinned assets
+        working-directory: original
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          python -B -m unittest discover -s tests -v
+          bash -n scripts/factory_native_setup.sh
+          python - <<'PY'
+          import hashlib,json,subprocess,os
+          from pathlib import Path
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.factory_native_visuals import ROOT,_pack
+          rows=[r for r in WINDOWS if r["qualification"]=="LOCAL_MOTION_VERIFIED"]
+          assert len(rows)==106 and len({r["style_id"] for r in rows})==68
+          assert all(verified_native_source(r,ROOT) for r in rows)
+          import concurrent.futures,urllib.error
+          unique={r["style_id"]:r for r in rows if r.get("asset_pack")}
+          def get_pack(row):
+              sid=row["style_id"]
+              print("PACK_START="+sid,flush=True)
+              for i in range(2):
+                  try:
+                      assets=_pack(row,ROOT)
+                      result=[]
+                      for a in assets:
+                          f=ROOT/"styles"/sid/"demo/assets"/a["file"]
+                          assert hashlib.file_digest(f.open("rb"),"sha256").hexdigest()==a["sha256"] and a["license"]=="CC0-1.0"
+                          result.append((str(f.relative_to(Path.cwd())),a["sha256"],f.suffix.lower()))
+                      print("PACK_PASS="+sid+":"+str(len(result)),flush=True)
+                      return result
+                  except (TimeoutError,urllib.error.URLError) as exc:
+                      print("PACK_TRANSPORT="+sid+":"+str(i+1)+":"+type(exc).__name__,flush=True)
+                  except Exception as exc:
+                      print("PACK_HOLD="+sid+":"+type(exc).__name__,flush=True)
+                      return []
+              return []
+          # Human aliases share the same verified file; do not race that common pack.
+          human=[r for r in unique.values() if r.get("asset_pack")=="vsim_cc0_geometry_only_modern_man"]
+          other=[r for r in unique.values() if r not in human]
+          result=[]
+          for r in human:result.extend(get_pack(r))
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              for out in pool.map(get_pack,other):result.extend(out)
+          selected=[x[0] for x in result]
+          models={h for _,h,ext in result if ext in (".glb",".gltf")}
+          all_files={h for _,h,_ in result}
+          assert all(verified_native_source(r,ROOT) for r in rows)
+          if selected:subprocess.run(["git","add","--",*selected],check=True)
+          changes=subprocess.check_output(["git","diff","--cached","--name-status"],text=True).strip().splitlines()
+          assert len(changes)==len(selected) and all(l.startswith("A\t") and "/demo/assets/" in l for l in changes)
+          print("ACTUAL_CC0_MODELS_VERIFIED="+str(len(models))+"/12")
+          print("ACTUAL_CC0_FILES_VERIFIED="+str(len(all_files))+"/47")
+          print("ACTUAL_ASSET_PATHS="+str(len(selected)))
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'Materialize confirmed CC0 model packs, preserve transport holds' >/dev/null
+            git push origin HEAD:refs/heads/visual-transfer-dec27-candidate >/dev/null 2>&1
+          fi
+          echo "CC0_CANDIDATE_PUSHED=$(git rev-parse HEAD)"
