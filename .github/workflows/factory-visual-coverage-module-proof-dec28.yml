@@ -1,0 +1,33 @@
+name: Frame coverage module focused verification
+on:
+  push:
+    branches: [factory-visual-coverage-module-proof-dec28]
+    paths: [.github/workflows/factory-visual-coverage-module-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-visual-coverage-module-proof-dec28' && github.event.head_commit.message == 'Verify frame coverage module without video run' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: '756d7961f7135432432b7317f17e68dcdcc4618e'
+          path: factory
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Focused coverage tests and five silent synthetic frame probe
+        working-directory: factory
+        run: |
+          set -euo pipefail
+          command -v ffmpeg
+          command -v ffprobe
+          python -m py_compile engine_v72/factory_visual_coverage.py
+          python -B -m unittest discover -s tests -p 'test_factory_visual_coverage.py' -v >"$RUNNER_TEMP/cov-tests.log" 2>&1 || { tail -n 25 "$RUNNER_TEMP/cov-tests.log"; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/cov-tests.log"
+          grep 'test_actual_tiny_mp4_frame_count' "$RUNNER_TEMP/cov-tests.log"
