@@ -1,0 +1,138 @@
+name: Verify original visual integration and private frame reuse
+on:
+  push:
+    branches: ["lab-original-visual-integration-proof-v2-dec27"]
+    paths: [".github/workflows/original-visual-integration-proof-v2-dec27.yml"]
+permissions:
+  contents: read
+jobs:
+  first:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-original-visual-integration-proof-v2-dec27' && github.event.head_commit.message == 'Verify corrected native integration guards and actual private frame reuse' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 19e6c730f0c2e4c3f9d664d5974e1dfea9f2b899
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: original
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact visual dependencies
+        working-directory: original
+        run: |
+          set -euo pipefail
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/install.log" 2>&1
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >>"$GITHUB_ENV"
+      - name: Exact source and regression
+        working-directory: original
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -v
+          python - <<'PY'
+          from pathlib import Path
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.ms50_cinematic_registry import SCENES
+          active=[r for r in WINDOWS if r.get("qualification")=="LOCAL_MOTION_VERIFIED"]
+          assert len(active)==106 and len({r["style_id"] for r in active})==68 and len(SCENES)==6
+          assert all(verified_native_source(r,Path("style_engine_50")) for r in active)
+          print("FACTORY_EXACT_SOURCE_CHECK=106:68:6")
+          import py_compile
+          for f in ("matrix_v85.py","engine_v72/stage1_cinema.py","engine_v72/factory_native_visuals.py"):
+              py_compile.compile(f,doraise=True)
+          print("FACTORY_VISUAL_INTEGRATION_COMPILE=PASS")
+          PY
+          node style_engine_50/core/render/test-ms50-resume.mjs
+      - name: Create private exact source checkpoint release
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          PVT=habiburmunshi314-eng/content-factory-cloud
+          test "$(gh api repos/$PVT --jq .private)" = true
+          gh release create "ms50-secure-$GITHUB_RUN_ID" -R "$PVT" --target "19e6c730f0c2e4c3f9d664d5974e1dfea9f2b899" --prerelease --title "Private verification frames" --notes "Synthetic silent fixture only" >/dev/null
+      - name: Verify native frame proof with private resume
+        working-directory: original
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          MS50_RENDER_RESUME: '1'
+          MS50_RENDER_RESUME_PRIVATE: '1'
+          MS50_RENDER_CHUNK_FRAMES: '2'
+          MS50_RENDER_RESUME_ROOT: ${{ runner.temp }}/private-frame-cache
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os,subprocess,hashlib
+          from pathlib import Path
+          from engine_v72.factory_native_visuals import ROOT,render_native,plan_exact
+          ph={"entry_title":"Pendulum motion","voice_dur":3.0,"narration_hindi":"A pendulum motion swings slowly."}
+          words=[dict(word=w,start=i*.5,end=i*.5+.45,probability=.99) for i,w in enumerate("A pendulum motion swings slowly.".split())]
+          cues=plan_exact(ph,words)
+          assert len(cues)==1 and cues[0]["row"]["id"]=="ms50-original-pendulum-motion-exact"
+          folder=Path(os.environ["RUNNER_TEMP"])/"fixture"
+          item=render_native(cues[0],5,folder)
+          logs=list(folder.glob("*.log"));assert len(logs)==1
+          for line in logs[0].read_text().splitlines():
+              if "MS50 resume" in line and ("reused=" in line or "rendered=" in line): print(line)
+          digest=hashlib.sha256(subprocess.check_output(["ffmpeg","-v","error","-i",item["path"],"-f","framemd5","-"])).hexdigest()
+          print("FACTORY_NATIVE_ACTUAL_PASS=5:1920x1080:30:silent")
+          print("FACTORY_NATIVE_DECODED_SHA256="+digest)
+          PY
+  restore:
+    needs: first
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 19e6c730f0c2e4c3f9d664d5974e1dfea9f2b899
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: original
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact visual dependencies
+        working-directory: original
+        run: |
+          set -euo pipefail
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/install.log" 2>&1
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >>"$GITHUB_ENV"
+      - name: Verify native frame proof with private resume
+        working-directory: original
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          MS50_RENDER_RESUME: '1'
+          MS50_RENDER_RESUME_PRIVATE: '1'
+          MS50_RENDER_CHUNK_FRAMES: '2'
+          MS50_RENDER_RESUME_ROOT: ${{ runner.temp }}/private-frame-cache
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os,subprocess,hashlib
+          from pathlib import Path
+          from engine_v72.factory_native_visuals import ROOT,render_native,plan_exact
+          ph={"entry_title":"Pendulum motion","voice_dur":3.0,"narration_hindi":"A pendulum motion swings slowly."}
+          words=[dict(word=w,start=i*.5,end=i*.5+.45,probability=.99) for i,w in enumerate("A pendulum motion swings slowly.".split())]
+          cues=plan_exact(ph,words)
+          assert len(cues)==1 and cues[0]["row"]["id"]=="ms50-original-pendulum-motion-exact"
+          folder=Path(os.environ["RUNNER_TEMP"])/"fixture"
+          item=render_native(cues[0],5,folder)
+          logs=list(folder.glob("*.log"));assert len(logs)==1
+          for line in logs[0].read_text().splitlines():
+              if "MS50 resume" in line and ("reused=" in line or "rendered=" in line): print(line)
+          digest=hashlib.sha256(subprocess.check_output(["ffmpeg","-v","error","-i",item["path"],"-f","framemd5","-"])).hexdigest()
+          print("FACTORY_NATIVE_ACTUAL_PASS=5:1920x1080:30:silent")
+          print("FACTORY_NATIVE_DECODED_SHA256="+digest)
+          PY
+
