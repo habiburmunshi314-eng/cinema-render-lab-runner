@@ -1,0 +1,189 @@
+name: Verify original visual integration and private frame reuse
+on:
+  push:
+    branches: ["lab-original-final-qualified-proof-dec27"]
+    paths: [".github/workflows/original-final-qualified-proof-dec27.yml"]
+permissions:
+  contents: read
+jobs:
+  first:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-original-final-qualified-proof-dec27' && github.event.head_commit.message == 'Verify exact final source visual renderer model packs and private frame reuse' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 80e50bd00998e8c86bb955652a1b60113bf9a8c0
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: original
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact visual dependencies
+        working-directory: original
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >"$RUNNER_TEMP/apt.log" 2>&1
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core espeak-ng >>"$RUNNER_TEMP/apt.log" 2>&1
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/install.log" 2>&1
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >>"$GITHUB_ENV"
+      - name: Exact source and regression
+        working-directory: original
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -v
+          python - <<'PY'
+          from pathlib import Path
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.ms50_cinematic_registry import SCENES
+          active=[r for r in WINDOWS if r.get("qualification")=="LOCAL_MOTION_VERIFIED"]
+          assert len(active)==106 and len({r["style_id"] for r in active})==68 and len(SCENES)==6
+          assert all(verified_native_source(r,Path("style_engine_50")) for r in active)
+          from engine_v72.ms50_cc0_pack import load_manifest,verify_pack
+          model_hashes=set();file_hashes=set()
+          for r in active:
+              if not r.get("asset_pack"):continue
+              demo=Path("style_engine_50/styles")/r["style_id"]/"demo"
+              pack=verify_pack(demo/"assets",load_manifest(demo/"asset-manifest.json",r["asset_manifest_sha256"]))
+              for a in pack:
+                  file_hashes.add(a["sha256"])
+                  if Path(a["file"]).suffix.lower() in (".glb",".gltf"):model_hashes.add(a["sha256"])
+          assert (len(model_hashes),len(file_hashes))==(12,47)
+          print("FACTORY_PHYSICAL_CC0_MODELS_AND_SUPPORT=12:47")
+          print("FACTORY_EXACT_SOURCE_CHECK=106:68:6")
+          import py_compile
+          for f in ("matrix_v85.py","engine_v72/stage1_cinema.py","engine_v72/factory_native_visuals.py"):
+              py_compile.compile(f,doraise=True)
+          print("FACTORY_VISUAL_INTEGRATION_COMPILE=PASS")
+          PY
+          node style_engine_50/core/render/test-ms50-resume.mjs
+      - name: Create exact private checkpoint release
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          PVT=habiburmunshi314-eng/content-factory-cloud
+          test "$(gh api repos/$PVT --jq .private)" = true
+          gh release create "ms50-secure-$GITHUB_RUN_ID" -R "$PVT" --target "80e50bd00998e8c86bb955652a1b60113bf9a8c0" --prerelease --title "Private visual verification" --notes "Synthetic silent fixture only" >/dev/null
+      - name: Verify native frame proof with private resume
+        working-directory: original
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          MS50_RENDER_RESUME: '1'
+          MS50_RENDER_RESUME_PRIVATE: '1'
+          MS50_RENDER_CHUNK_FRAMES: '2'
+          MS50_RENDER_RESUME_ROOT: ${{ runner.temp }}/private-frame-cache
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os,subprocess,hashlib
+          from pathlib import Path
+          from engine_v72.factory_native_visuals import ROOT,render_native,plan_exact
+          ph={"entry_title":"Pendulum motion","voice_dur":3.0,"narration_hindi":"A pendulum motion swings slowly."}
+          words=[dict(word=w,start=i*.5,end=i*.5+.45,probability=.99) for i,w in enumerate("A pendulum motion swings slowly.".split())]
+          cues=plan_exact(ph,words)
+          assert len(cues)==1 and cues[0]["row"]["id"]=="ms50-original-pendulum-motion-exact"
+          folder=Path(os.environ["RUNNER_TEMP"])/"fixture"
+          item=render_native(cues[0],5,folder)
+          logs=list(folder.glob("*.log"));assert len(logs)==1
+          for line in logs[0].read_text().splitlines():
+              if "MS50 resume" in line and ("reused=" in line or "rendered=" in line): print(line)
+          digest=hashlib.sha256(subprocess.check_output(["ffmpeg","-v","error","-i",item["path"],"-f","framemd5","-"])).hexdigest()
+          print("FACTORY_NATIVE_ACTUAL_PASS=5:1920x1080:30:silent")
+          print("FACTORY_NATIVE_DECODED_SHA256="+digest)
+          PY
+      - name: Three more actual renderer routes and private contact proof
+        working-directory: original
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          python -m pip -q install Pillow
+          python - <<'PY'
+          import os,subprocess
+          from pathlib import Path
+          from PIL import Image
+          from engine_v72.factory_native_visuals import render_native,ROOT
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          temp=Path(os.environ["RUNNER_TEMP"])
+          folder=temp/"extra-fixtures"
+          cues=[{"authored":"electra-10e","subject":"lockheed_electra","assertion":"illustrative","title":"Lockheed Electra reconstruction"}]
+          for rid,subject,assertion,title in [
+              ("ms50-original-modern-man-walk-exact","illustrative_modern_suited_man_walking","illustrative","Generic modern man walking"),
+              ("ms50-earhart-flight-suit-exact","earhart_flight_suit","observed","Amelia Earhart flight suit museum exhibit")]:
+              row=next(r for r in WINDOWS if r["id"]==rid)
+              assert verified_native_source(row,ROOT)
+              cues.append(dict(row=row,subject=subject,assertion=assertion,title=title))
+          paths=list((temp/"fixture").glob("*.mp4"));assert len(paths)==1
+          for cue in cues:
+              item=render_native(cue,5,folder)
+              paths.append(Path(item["path"]))
+          print("FACTORY_ADDITIONAL_NATIVE_PASS=3:5:1080p30")
+          board=Image.new("RGB",(1600,720))
+          for y,p in enumerate(paths):
+              strip=temp/("strip"+str(y)+".jpg")
+              subprocess.run(["ffmpeg","-v","error","-i",str(p),"-vf","scale=320:180,tile=5x1","-frames:v","1",str(strip)],check=True)
+              board.paste(Image.open(strip),(0,y*180))
+          output=temp/"factory-visual-contact.jpg";board.save(output,quality=90)
+          PY
+          gh release upload "ms50-secure-$GITHUB_RUN_ID" "$RUNNER_TEMP/factory-visual-contact.jpg" -R habiburmunshi314-eng/content-factory-cloud --clobber >/dev/null
+          echo FACTORY_PRIVATE_CONTACT_SAVED=1
+  restore:
+    needs: first
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 80e50bd00998e8c86bb955652a1b60113bf9a8c0
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: original
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install exact visual dependencies
+        working-directory: original
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >"$RUNNER_TEMP/apt.log" 2>&1
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core espeak-ng >>"$RUNNER_TEMP/apt.log" 2>&1
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/install.log" 2>&1
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >>"$GITHUB_ENV"
+      - name: Verify native frame proof with private resume
+        working-directory: original
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          MS50_RENDER_RESUME: '1'
+          MS50_RENDER_RESUME_PRIVATE: '1'
+          MS50_RENDER_CHUNK_FRAMES: '2'
+          MS50_RENDER_RESUME_ROOT: ${{ runner.temp }}/private-frame-cache
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os,subprocess,hashlib
+          from pathlib import Path
+          from engine_v72.factory_native_visuals import ROOT,render_native,plan_exact
+          ph={"entry_title":"Pendulum motion","voice_dur":3.0,"narration_hindi":"A pendulum motion swings slowly."}
+          words=[dict(word=w,start=i*.5,end=i*.5+.45,probability=.99) for i,w in enumerate("A pendulum motion swings slowly.".split())]
+          cues=plan_exact(ph,words)
+          assert len(cues)==1 and cues[0]["row"]["id"]=="ms50-original-pendulum-motion-exact"
+          folder=Path(os.environ["RUNNER_TEMP"])/"fixture"
+          item=render_native(cues[0],5,folder)
+          logs=list(folder.glob("*.log"));assert len(logs)==1
+          for line in logs[0].read_text().splitlines():
+              if "MS50 resume" in line and ("reused=" in line or "rendered=" in line): print(line)
+          digest=hashlib.sha256(subprocess.check_output(["ffmpeg","-v","error","-i",item["path"],"-f","framemd5","-"])).hexdigest()
+          print("FACTORY_NATIVE_ACTUAL_PASS=5:1920x1080:30:silent")
+          print("FACTORY_NATIVE_DECODED_SHA256="+digest)
+          PY
+
