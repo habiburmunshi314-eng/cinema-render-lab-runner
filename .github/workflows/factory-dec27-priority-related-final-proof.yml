@@ -1,0 +1,132 @@
+name: Lab then Original native related documentary compatibility proof
+on:
+  push:
+    branches: [factory-dec27-priority-related-final-proof]
+    paths: [.github/workflows/factory-dec27-priority-related-final-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-dec27-priority-related-final-proof' && github.event.head_commit.message == 'Verify exact related AI priority and documentary branch before main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: 'e04635d26079e26d29ca87168cdc3f9525c696b7'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 'f1c518f2e32603668bb776c58994a65ad58a9d39'
+          path: original
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '18f698325b49afc16a3075b6f350db2d4e9d036f'
+          path: proof_source
+          sparse-checkout: |
+            diagnostics/ms50-cc0-overlay-dec27/giza-cc0-source.jpg
+            diagnostics/ms50-cc0-overlay-dec27/giza-cc0-record.json
+          sparse-checkout-cone-mode: false
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Lab verification first
+        working-directory: lab
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          ffmpeg -version | head -n 1
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/lab-npm.log" 2>&1
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/lab-tests.log" 2>&1 || { grep -E '^(ERROR|FAIL):|^Ran |^FAILED|^AssertionError:|^SyntaxError:|^ImportError:' "$RUNNER_TEMP/lab-tests.log"; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/lab-tests.log"
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+      - name: Original Factory candidate actual 3D and documentary route
+        working-directory: original
+        run: |
+          set -euo pipefail
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/factory-npm.log" 2>&1
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/factory-tests.log" 2>&1 || { grep -E '^(ERROR|FAIL):|^Ran |^FAILED|^AssertionError:|^SyntaxError:|^ImportError:' "$RUNNER_TEMP/factory-tests.log"; exit 1; }
+          grep -E '^Ran [0-9]+ tests|^OK$' "$RUNNER_TEMP/factory-tests.log"
+          python -m py_compile matrix_v85.py engine_v72/factory_native_visuals.py engine_v72/ms50_related_context.py
+          node style_engine_50/core/render/test-ms50-resume.mjs
+          python - <<'PY'
+          import os,json,hashlib,subprocess
+          from pathlib import Path
+          from PIL import Image,ImageDraw
+          import numpy as np
+          from engine_v72 import factory_native_visuals as f
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.ms50_cinematic_registry import SCENES
+          from engine_v72.ms50_archive_sources import valid_source
+          from engine_v72.ms50_evidence_cards import make_card,composite,_probe,_side
+          from engine_v72.stage1_cinema import render_stage1_phase_sequence
+          from engine_v72.graphics_and_ui import _open_ff_pipe,_save_tail
+          from engine_v72.director_fx_v93 import render_doc_chapter_card_mp4
+          active=[r for r in WINDOWS if r.get("qualification")=="LOCAL_MOTION_VERIFIED"]
+          assert len(active)==106 and all(verified_native_source(r,Path("style_engine_50")) for r in active) and len(SCENES)==6
+          print("FACTORY_VERIFIED_CATALOG=106:68:6")
+          root=Path(os.environ["RUNNER_TEMP"])/"priority-proof";root.mkdir()
+          def words(t):
+              return [dict(word=w,start=i*.4,end=i*.4+.35,probability=.99) for i,w in enumerate(t.split())]
+          text="Absolute nothingness is a question about the universe."
+          ph={"entry_title":"Origin of the universe","narration_hindi":text,"voice_dur":len(text.split())*.4,"doc_chap_num":1,"is_intro":False,"is_outro":False,"is_iceberg":False}
+          cues=f.plan_exact(ph,words(text));assert cues and cues[0].get("related_context")
+          related=f.render_native(f._cue_record(cues[0],1,0),5,root/"related")
+          assert "Related 3D context" in related["desc_credit"] and _probe(related["path"])==(1920,1080,"30/1",5) and f._motion(related["path"],5)
+          row=next(r for r in WINDOWS if r["id"]=="ud16-giza-pyramid-complex-exact")
+          exact=f.render_native({"row":row,"title":"Giza pyramid complex reconstruction","subject":"giza_pyramid_complex_reconstruction","assertion":"illustrative"},5,root/"exact")
+          fixtures=Path("../proof_source/diagnostics/ms50-cc0-overlay-dec27")
+          record=json.loads((fixtures/"giza-cc0-record.json").read_text());photo=fixtures/"giza-cc0-source.jpg"
+          assert valid_source(record) and hashlib.sha256(photo.read_bytes()).hexdigest()==record["source_sha256"]
+          card=root/"card.png";out=root/"composite.mp4";make_card(record,photo,card);composite(Path(exact["path"]),card,5,out)
+          assert _probe(out)==(1920,1080,"30/1",5) and f._motion(out,5)
+          assert _side(exact["path"],5)>=0
+          def raw(p):
+              return np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",str(p),"-f","rawvideo","-pix_fmt","rgb24","pipe:1"]),dtype=np.uint8).reshape(-1,1080,1920,3)
+          chosen=related;state={"factory_priority_plan":[dict(chosen,_factory_start_frame=0,_factory_end_frame=5)],"factory_visual_voice_start":0.,"factory_priority_attempted":True}
+          segs=[];seo=[]
+          def forbid(*a,**kw):raise AssertionError("Legacy filter or dissolve called")
+          assembled=root/"assembled";assembled.mkdir()
+          render_stage1_phase_sequence(ph,1,str(assembled),[chosen],5/30,0.,"",{"last_bgr":None},segs,[],set(),seo,[],str,_open_ff_pipe,forbid,_save_tail,forbid,forbid,state)
+          assert len(segs)==1 and _probe(segs[0])==(1920,1080,"30/1",5) and f._motion(segs[0],5)
+          assert any("Related 3D context" in x for x in seo)
+          # The documentary chapter transition is separate from Iceberg.
+          chapter=root/"chapter.mp4"
+          render_doc_chapter_card_mp4(1,"Origin of the universe",.5,str(chapter),_open_ff_pipe,blend_fn=lambda frame,*a,**kw:frame,save_tail_fn=_save_tail,trans_state={"last_bgr":None})
+          assert chapter.is_file() and len(raw(chapter))>0
+          print("FACTORY_DOCUMENTARY_NATIVE_AND_RELATED_5F=1")
+          print("FACTORY_CC0_COMPOSITE_5F=1")
+          print("FACTORY_DOCUMENTARY_CHAPTER_CARD=1")
+          board=Image.new("RGB",(960,600),(12,14,18));d=ImageDraw.Draw(board)
+          for i,(label,p) in enumerate([("Exact 3D Giza, CC0 modern reference",out),("Related 3D space context, not actual nothingness",segs[0])]):
+              d.text((5,i*300+5),label,fill="white")
+              data=raw(p)
+              for j in (0,4):board.paste(Image.fromarray(data[j]).resize((480,270)),((j//4)*480,i*300+25))
+          board.save(root/"contact.jpg")
+          PY
+      - name: Store private actual proof
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-cloud
+          test "$(gh api repos/$pvt --jq .private)" = true
+          python - <<'PY'
+          import json,base64,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"priority-proof/contact.jpg"
+          pathlib.Path(os.environ["RUNNER_TEMP"]+"/proof.json").write_text(json.dumps({"message":"Actual private exact and related documentary render proof","branch":"factory-dec27-native-compat-acoustic-candidate","content":base64.b64encode(p.read_bytes()).decode()}))
+          PY
+          gh api --method PUT "repos/$pvt/contents/diagnostics/native-compat-related-dec27/contact.jpg" --input "$RUNNER_TEMP/proof.json" >/dev/null
