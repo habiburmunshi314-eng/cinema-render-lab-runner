@@ -1,0 +1,37 @@
+name: Preserve private visual contact
+on:
+  push:
+    branches: ["lab-original-visual-contact-private-dec27"]
+    paths: [".github/workflows/original-visual-contact-private-dec27.yml"]
+permissions:
+  contents: read
+jobs:
+  save:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/lab-original-visual-contact-private-dec27' && github.event.head_commit.message == 'Preserve final verified visual contact in private proof branch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 158727179b7cbca1d227d33a7b1e6df068894f1c
+          token: ${{ secrets.LAB_REPO_PAT }}
+          path: original
+          persist-credentials: true
+      - name: Copy verified contact to private branch only
+        working-directory: original
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          PVT=habiburmunshi314-eng/content-factory-cloud
+          test "$(gh api repos/$PVT --jq .private)" = true
+          test "$(gh api repos/$PVT/commits/ms50-secure-52071036794 --jq .sha)" = "158727179b7cbca1d227d33a7b1e6df068894f1c"
+          mkdir -p diagnostics/visual-transfer-proof
+          gh release download ms50-secure-52071036794 -R "$PVT" -p factory-visual-contact.jpg -D diagnostics/visual-transfer-proof >/dev/null
+          git add -- diagnostics/visual-transfer-proof/factory-visual-contact.jpg
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Private synthetic visual proof only' >/dev/null
+          git push origin HEAD:refs/heads/visual-transfer-proof-52071036794 >/dev/null 2>&1
+          echo FACTORY_VISUAL_PROOF_BRANCH_SAVED=1
