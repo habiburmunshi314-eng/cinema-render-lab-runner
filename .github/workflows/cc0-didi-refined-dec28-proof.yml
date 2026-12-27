@@ -1,0 +1,89 @@
+name: Isolated weather and spider visual proof
+on:
+  push:
+    branches: [cc0-didi-refined-dec28-proof]
+    paths: [.github/workflows/cc0-didi-refined-dec28-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/cc0-didi-refined-dec28-proof' && github.event.head_commit.message == 'Verify four genuinely refined weather scenes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: 'e54c4b32c2222b462c6bc87d39a09b883f42f95c'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify actual five silent frames per variant
+        working-directory: lab
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          python -m pip install -q numpy pillow
+          npm --prefix style_engine_50 ci --ignore-scripts >/dev/null 2>&1
+          mkdir -p style_engine_50/_case_assets
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          python - <<'PY'
+          import os,json,hashlib,subprocess,time
+          from pathlib import Path
+          import numpy as np
+          from PIL import Image,ImageDraw
+          root=Path(os.environ["RUNNER_TEMP"])
+          subjects={"fireworks":"illustrative_night_fireworks","tornado":"illustrative_tornado_funnel","rain":"illustrative_rain_puddle_ripples","lightning":"illustrative_atmospheric_lightning"}
+          results=[]
+          board=Image.new("RGB",(960,300*len(subjects)),(8,12,20));draw=ImageDraw.Draw(board)
+          for i,(key,subject) in enumerate(subjects.items()):
+              temp=Path("style_engine_50/_case_assets/quantum-proof.json")
+              temp.write_text(json.dumps({"cueSubject":subject,"cueAssertion":"illustrative","photos":[],"nativeSlot":False}))
+              movie=root/(key+".mp4")
+              begin=time.monotonic()
+              with (root/(key+".log")).open("wb") as log:
+                  try:
+                      subprocess.run(["node","style_engine_50/core/render/render-video.mjs","cc0-didi-weather-refined","--fps","30","--duration",str(5/30),"--workers","1","--documentary","--payload","/_case_assets/quantum-proof.json","--out",str(movie)],check=True,timeout=180,stdout=log,stderr=subprocess.STDOUT)
+                      streams=json.loads(subprocess.check_output(["ffprobe","-v","error","-count_frames","-show_streams","-of","json",str(movie)]))["streams"]
+                      st=streams[0];assert len(streams)==1 and st["codec_type"]=="video" and (st["width"],st["height"],st["r_frame_rate"],int(st["nb_read_frames"]))==(1920,1080,"30/1",5)
+                      raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(movie),"-f","rawvideo","-pix_fmt","rgb24","pipe:1"])
+                      frames=np.frombuffer(raw,dtype=np.uint8).reshape(5,1080,1920,3)
+                      mad=float(np.abs(frames[4].astype(np.int16)-frames[0].astype(np.int16)).mean())
+                      hashes=[hashlib.sha256(f.tobytes()).hexdigest() for f in frames]
+                      assert mad>.12 and len(set(hashes))==5 and min(float(f.std()) for f in frames)>5
+                      for k,n in enumerate([0,4]):board.paste(Image.fromarray(frames[n]).resize((480,270)),(k*480,i*300+25))
+                      draw.text((8,i*300+6),key+" PASS",fill="white")
+                      results.append(dict(key=key,subject=subject,ok=True,seconds=round(time.monotonic()-begin,3),motion_mad=mad,unique_frames=len(set(hashes)),frames=5,dimensions=[1920,1080],fps=30,audio=False))
+                  except Exception as e:
+                      draw.text((8,i*300+6),key+" FAIL",fill="red")
+                      results.append(dict(key=key,subject=subject,ok=False,seconds=round(time.monotonic()-begin,3),error=type(e).__name__))
+              print(key,results[-1]["ok"],results[-1].get("motion_mad"),results[-1]["seconds"])
+          board.save(root/"contact.jpg",quality=94)
+          styles={}
+          for sid in ("cc0-didi-weather-refined",):
+              src=Path("style_engine_50/styles")/sid/"demo"
+              files={x.name:hashlib.sha256(x.read_bytes()).hexdigest() for x in src.iterdir() if x.is_file()}
+              canonical=hashlib.sha256((src/"index.html").read_bytes().rstrip(b"\n")+b"\n").hexdigest()
+              styles[sid]={"source_hashes":files,"canonical_index":canonical}
+          (root/"report.json").write_text(json.dumps({"results":results,"styles":styles},indent=2))
+          PY
+      - name: Save private proof
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-lab
+          test "$(gh api repos/$pvt --jq .private)" = true
+          for f in contact.jpg report.json; do
+            export proof_file="$f"
+            python - <<'PY'
+          import os,json,base64,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"]);f=root/os.environ["proof_file"]
+          (root/"payload.json").write_text(json.dumps({"message":"Private actual weather and spider visual proof","branch":"lab-cc0-didi-refined-dec28-proof","content":base64.b64encode(f.read_bytes()).decode()}))
+          PY
+            gh api --method PUT "repos/$pvt/contents/diagnostics/cc0-didi-refined-dec28/$f" --input "$RUNNER_TEMP/payload.json" >/dev/null
+          done
+          python -c 'import json,os; assert all(x["ok"] for x in json.load(open(os.environ["RUNNER_TEMP"]+"/report.json"))["results"])'
