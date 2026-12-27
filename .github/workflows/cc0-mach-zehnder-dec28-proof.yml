@@ -1,0 +1,81 @@
+name: CC0 Mach-Zehnder procedural optical proof
+on:
+  push:
+    branches: [cc0-mach-zehnder-dec28-proof]
+    paths: [.github/workflows/cc0-mach-zehnder-dec28-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/cc0-mach-zehnder-dec28-proof' && github.event.head_commit.message == 'Render five silent frames of Mach-Zehnder procedural optical modes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: 'b69e3f86ef7b618e3aea1a8f8dd40cbd495ed65d'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Actual native renderer
+        working-directory: lab
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q numpy Pillow
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/mz-npm.log" 2>&1
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          python - <<'PY'
+          import os,json,hashlib,subprocess,time
+          from PIL import Image,ImageDraw
+          import numpy as np
+          from pathlib import Path
+          base=Path("style_engine_50").resolve()
+          work=Path(os.environ["RUNNER_TEMP"])/"mach-zehnder-proof";work.mkdir()
+          subjects=["illustrative_closed_mach_zehnder","illustrative_open_mach_zehnder","illustrative_mach_zehnder_phase_scan"]
+          names=["Closed ideal alignment","Open second splitter removed","Relative phase scan"]
+          results=[]
+          board=Image.new("RGB",(960,3*300),(9,12,17));draw=ImageDraw.Draw(board)
+          for i,(sub,name) in enumerate(zip(subjects,names)):
+              payload=base/"_case_assets"/f"mz-{i}.json";payload.parent.mkdir(exist_ok=True)
+              payload.write_text(json.dumps({"cueSubject":sub,"cueAssertion":"illustrative","caseTitle":name,"photos":[],"nativeSlot":False,"strict3D":True}))
+              out=work/f"{i}.mp4";start=time.monotonic()
+              cmd=["node","core/render/render-video.mjs","cc0-mach-zehnder-optics","--aspect","16:9","--fps","30","--duration","0.1666666667","--stretch","--documentary","--payload",f"/_case_assets/{payload.name}","--workers","1","--clip-start","0","--clip-end","0.1666666667","--out",str(out)]
+              with (work/f"{i}.log").open("wb") as f: subprocess.run(cmd,cwd=base,stdout=f,stderr=subprocess.STDOUT,check=True,timeout=180)
+              elapsed=time.monotonic()-start
+              probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-count_frames","-show_streams","-of","json",str(out)]))["streams"]
+              assert len(probe)==1 and probe[0]["codec_type"]=="video" and probe[0]["width"]==1920 and probe[0]["height"]==1080 and probe[0]["r_frame_rate"]=="30/1" and int(probe[0]["nb_read_frames"])==5
+              raw=np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",str(out),"-f","rawvideo","-pix_fmt","rgb24","pipe:1"]),dtype=np.uint8).reshape(5,1080,1920,3)
+              hashes=[hashlib.sha256(frame.tobytes()).hexdigest() for frame in raw]
+              mad=float(np.abs(raw[0].astype(np.int16)-raw[-1]).mean());assert len(set(hashes))==5 and mad>.05 and raw[0].std()>10
+              draw.text((8,i*300+8),name,fill="white")
+              for j in (0,4):board.paste(Image.fromarray(raw[j]).resize((480,270)),((j//4)*480,i*300+30))
+              results.append({"subject":sub,"frames":5,"width":1920,"height":1080,"fps":30,"seconds":round(elapsed,3),"mad":mad,"unique_hashes":5})
+          board.save(work/"contact.jpg",quality=88)
+          d=base/"styles/cc0-mach-zehnder-optics/demo"
+          hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in d.iterdir() if p.is_file()}
+          canonical=hashlib.sha256((d/"index.html").read_bytes().rstrip(b"\n")+b"\n").hexdigest()
+          (work/"report.json").write_text(json.dumps({"results":results,"support_files_sha256":hashes,"source_canonical_sha256":canonical,"run":os.environ["GITHUB_RUN_ID"]},indent=2))
+          print("MACH_ZEHNDER_3_5F_PASS=1")
+          PY
+      - name: Store private proof
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          repo=habiburmunshi314-eng/content-factory-lab
+          test "$(gh api repos/$repo --jq .private)" = true
+          python - <<'PY'
+          import pathlib,os,json,base64
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"mach-zehnder-proof"
+          for n in ("contact.jpg","report.json"):
+              (p/(n+".body")).write_text(json.dumps({"message":"Private actual Mach-Zehnder 5-frame proof","branch":"lab-cc0-mach-zehnder-dec28-proof","content":base64.b64encode((p/n).read_bytes()).decode()}))
+          PY
+          for n in contact.jpg report.json; do gh api --method PUT "repos/$repo/contents/diagnostics/cc0-mach-zehnder-dec28/$n" --input "$RUNNER_TEMP/mach-zehnder-proof/$n.body" >/dev/null; done
