@@ -1,0 +1,79 @@
+name: Isolated procedural geometry proof
+on:
+  push:
+    branches: [cc0-curvedspace-dec28-v2-proof]
+    paths: [.github/workflows/cc0-curvedspace-dec28-v2-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/cc0-curvedspace-dec28-v2-proof' && github.event.head_commit.message == 'Run final bounded geometry visual proof' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-lab
+          ref: '71d69eaf9ce5b4bba3a7085b989e8e440940030b'
+          path: lab
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Actual five-frame renders
+        working-directory: lab
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          python -m pip install -q numpy pillow
+          npm --prefix style_engine_50 ci --ignore-scripts >/dev/null 2>&1
+          mkdir -p style_engine_50/_case_assets
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          for mode in grid orbits; do
+            export mode
+            if [[ "$mode" == grid ]]; then subject=illustrative_non_euclidean_grid; else subject=illustrative_4d_stereographic_rotation; fi
+            printf '{"cueSubject":"%s","cueAssertion":"illustrative","photos":[]}' "$subject" >style_engine_50/_case_assets/cc0-curved-proof.json
+            start=$(date +%s%N)
+            node style_engine_50/core/render/render-video.mjs "cc0-curved-space-$mode" --fps 30 --duration 0.16666666666666666 --workers 1 --documentary --payload /_case_assets/cc0-curved-proof.json --out "$RUNNER_TEMP/$mode.mp4"
+            export elapsed_ns=$(($(date +%s%N)-start))
+            python - <<'PY'
+          import os,json,hashlib,subprocess
+          from pathlib import Path
+          import numpy as np
+          from PIL import Image,ImageDraw
+          mode=os.environ["mode"]; root=Path(os.environ["RUNNER_TEMP"]); movie=root/(mode+".mp4")
+          streams=json.loads(subprocess.check_output(["ffprobe","-v","error","-count_frames","-show_streams","-of","json",str(movie)]))["streams"]
+          assert len(streams)==1 and streams[0]["codec_type"]=="video"
+          s=streams[0]; assert (s["width"],s["height"],s["r_frame_rate"],int(s["nb_read_frames"]))==(1920,1080,"30/1",5)
+          raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(movie),"-f","rawvideo","-pix_fmt","rgb24","pipe:1"])
+          frames=np.frombuffer(raw,dtype=np.uint8).reshape(5,1080,1920,3)
+          diff=[float(np.abs(frames[i].astype(np.int16)-frames[i-1].astype(np.int16)).mean()) for i in range(1,5)]
+          mad=float(np.abs(frames[4].astype(np.int16)-frames[0].astype(np.int16)).mean()); assert mad>.12 and min(diff)>.03
+          assert min(float(x.std()) for x in frames)>5
+          board=Image.new("RGB",(960,300),(10,12,17));d=ImageDraw.Draw(board)
+          for pos,i in enumerate((0,4)):
+              board.paste(Image.fromarray(frames[i]).resize((480,270)),(pos*480,25));d.text((pos*480+5,5),"Frame "+str(i),fill="white")
+          board.save(root/(mode+"-contact.jpg"),quality=94)
+          manifest={x.name:hashlib.sha256(x.read_bytes()).hexdigest() for x in Path("style_engine_50/styles/cc0-curved-space-"+mode+"/demo").iterdir() if x.is_file()}
+          report={"dimensions":[1920,1080],"fps":30,"frames":5,"audio":False,"mad":mad,"consecutive_mad":diff,"wall_seconds_including_startup_preflight":int(os.environ["elapsed_ns"])/1e9,"source_files_sha256":manifest,"frame_sha256":[hashlib.sha256(f.tobytes()).hexdigest() for f in frames]}
+          (root/(mode+"-report.json")).write_text(json.dumps(report,indent=2))
+          print("ACTUAL_5F_MOTION_PASS",mode,mad,report["wall_seconds_including_startup_preflight"])
+          PY
+          done
+      - name: Save actual proof privately
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          pvt=habiburmunshi314-eng/content-factory-lab
+          test "$(gh api repos/$pvt --jq .private)" = true
+          for f in grid-contact.jpg orbits-contact.jpg grid-report.json orbits-report.json; do
+            export proof_file="$f"
+            python - <<'PY'
+          import os,json,base64,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"]); f=root/os.environ["proof_file"]
+          (root/"payload.json").write_text(json.dumps({"message":"Private actual procedural geometry proof", "branch":"lab-cc0-curvedspace-dec28-v2-proof","content":base64.b64encode(f.read_bytes()).decode()}))
+          PY
+            gh api --method PUT "repos/$pvt/contents/diagnostics/cc0-curvedspace-dec28-v2/$f" --input "$RUNNER_TEMP/payload.json" >/dev/null
+          done
