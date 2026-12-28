@@ -1,0 +1,50 @@
+name: Original50 batch2 final corrected regression
+on:
+  push:
+    branches: [original50-batch2-final-regression-dec28]
+    paths: [.github/workflows/original50-batch2-final-regression-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  regression:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/original50-batch2-final-regression-dec28' && github.event.head_commit.message == 'Confirm original50 batch2 reviewed windows and unchanged sources' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 'be21d5e2531f89d6f3f283f0919caa7e797a2bbe'
+          path: factory
+          token: ${{ secrets.LAB_REPO_PAT }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Confirm unchanged native demo sources and full corrected regressions
+        working-directory: factory
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/original50-tests.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^AssertionError:|^Ran |^FAILED|^SyntaxError:|^NameError:|^TypeError:|^AttributeError:|^KeyError:' "$RUNNER_TEMP/original50-tests.log"; exit 1; }
+          grep -E '^Ran |^OK' "$RUNNER_TEMP/original50-tests.log"
+          python - <<'PY'
+          import hashlib,json,subprocess
+          from pathlib import Path
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.ms50_original50_recovered_batch2_rows import ROWS
+          prev='2e2b0ced2a534e03561a8b4502cda901dbf86e3f'
+          active=[r for r in WINDOWS if r.get('qualification')=='LOCAL_MOTION_VERIFIED']
+          assert len(ROWS)==9 and len({r['style_id'] for r in ROWS})==7
+          assert len(active)==191 and all(verified_native_source(r,Path('style_engine_50')) for r in active)
+          for row in ROWS:
+              src=f"style_engine_50/styles/{row['style_id']}/demo/index.html"
+              old=subprocess.check_output(['git','show',f'{prev}:{src}'])
+              assert old==Path(src).read_bytes()
+              assert hashlib.sha256(old.rstrip(b'\n')+b'\n').hexdigest()==row['source_canonical_sha256']
+          assert not Path('style_engine_50/styles/amerra-medical-3d/demo/index.html').exists()
+          assert all(r['max_output_frames']<=30 for r in ROWS if 'interconnect' in r['id'] or 'colonnade' in r['id'])
+          print('ORIGINAL50_BATCH2_FINAL_PROOF_UNCHANGED=9; ACTIVE_HASH_VERIFIED=191; NATIVE_ORIGINAL50_ADDED_STYLES=7; NATIVE_ORIGINAL50_ADDED_WINDOWS=9')
+          PY
