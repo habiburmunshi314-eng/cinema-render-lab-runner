@@ -1,0 +1,50 @@
+name: Original50 final corrected regression
+on:
+  push:
+    branches: [original50-regression-final-dec28]
+    paths: [.github/workflows/original50-regression-final-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  regression:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/original50-regression-final-dec28' && github.event.head_commit.message == 'Confirm original50 corrected topic gates and unchanged proof sources' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 'bfd12a6f0927f92c0fe4158a80815d5d441e7181'
+          path: factory
+          token: ${{ secrets.LAB_REPO_PAT }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Confirm unchanged native demo sources and full corrected regressions
+        working-directory: factory
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/original50-tests.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^AssertionError:|^Ran |^FAILED|^SyntaxError:|^NameError:|^TypeError:|^AttributeError:|^KeyError:' "$RUNNER_TEMP/original50-tests.log"; exit 1; }
+          grep -E '^Ran |^OK' "$RUNNER_TEMP/original50-tests.log"
+          python - <<'PY'
+          import hashlib,json,subprocess
+          from pathlib import Path
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.ms50_original50_recovered_rows import ROWS
+          prev='4a69152d3a0fc5df60d359b58f3f6be8d655d640'
+          active=[r for r in WINDOWS if r.get('qualification')=='LOCAL_MOTION_VERIFIED']
+          assert len(ROWS)==10 and len({r['style_id'] for r in ROWS})==8
+          assert len(active)==182 and all(verified_native_source(r,Path('style_engine_50')) for r in active)
+          for row in ROWS:
+              src=f"style_engine_50/styles/{row['style_id']}/demo/index.html"
+              old=subprocess.check_output(['git','show',f'{prev}:{src}'])
+              assert old==Path(src).read_bytes()
+              assert hashlib.sha256(old.rstrip(b'\n')+b'\n').hexdigest()==row['source_canonical_sha256']
+          assert not Path('style_engine_50/styles/cosmos-ambient-odyssey/demo/index.html').exists()
+          assert all('Ganymede' not in r['spoken'] and 'Titan' not in r['spoken'] for r in ROWS if r['style_id']=='globaldata-3d-scale')
+          print('ORIGINAL50_FINAL_PROOF_UNCHANGED=10; ACTIVE_HASH_VERIFIED=182; NATIVE_ORIGINAL50_ADDED_STYLES=8; NATIVE_ORIGINAL50_ADDED_WINDOWS=10')
+          PY
