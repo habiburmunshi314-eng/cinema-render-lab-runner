@@ -1,0 +1,95 @@
+name: Eight CC0 educational mechanism scenes
+on:
+  push:
+    branches: [mechanisms-cc0-proof-dec28]
+    paths: [.github/workflows/mechanisms-cc0-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/mechanisms-cc0-proof-dec28' && github.event.head_commit.message == 'Run private mechanism visual proof' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: '019582e3caac948530c39ca8e1b52dbbfefa27dd'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Setup isolated proof
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q Pillow numpy requests opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
+          npm --prefix style_engine_50 ci --ignore-scripts >/dev/null 2>&1
+      - name: Download pinned CC0 bytes and render five silent moving frames
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          python - <<'PY'
+          import hashlib,json,os,subprocess,struct,io
+          from pathlib import Path
+          from PIL import Image,ImageDraw
+          from engine_v72.factory_native_visuals import _probe,_motion
+          work=Path(os.environ['RUNNER_TEMP'])/'mechanisms';work.mkdir()
+          root=Path('style_engine_50').resolve()
+          rows=json.loads(Path('diagnostics/mechanisms-dec28/proposed-rows.json').read_text())
+          reports=[];tiles=[]
+          for row in rows:
+            sid=row['style_id'];print('TRY='+sid,flush=True)
+            demo=root/'styles'/sid/'demo'
+            manifest=json.loads((demo/'asset-manifest.json').read_text())
+            assert len(manifest)==1
+            asset=manifest[0];outdir=demo/'assets';outdir.mkdir(exist_ok=True)
+            model=outdir/asset['file'];output=work/(sid+'.mp4')
+            report={'style_id':sid,'subject':row['subjects'][0],'source_page':asset['source_page'],'model_sha256':asset['sha256'],'status':'FAIL'}
+            try:
+              for rel,digest in row['support_files_sha256'].items():
+                assert hashlib.sha256((demo/rel).read_bytes()).hexdigest()==digest
+              assert asset['license']=='CC0-1.0' and asset['license_url']=='https://creativecommons.org/publicdomain/zero/1.0/'
+              assert asset['source_url']==f"https://cdn.3dassets.dev/assets/{asset['id']}/v1/model.glb"
+              subprocess.run(['curl','-fsS','--max-time','30','--retry','2','-A','Mozilla/5.0','-e','https://3dassets.dev/',asset['source_url'],'-o',str(model)],check=True)
+              b=model.read_bytes();assert len(b)==asset['size'] and hashlib.sha256(b).hexdigest()==asset['sha256'] and hashlib.md5(b).hexdigest()==asset['md5']
+              assert b[:4]==b'glTF';k=struct.unpack_from('<I',b,12)[0];g=json.loads(b[20:20+k])
+              assert g['animations'] and all('uri' not in x for x in g.get('buffers',[])+g.get('images',[]))
+              payload=root/'_case_assets'/('mechanisms-'+asset['id']+'.json');payload.parent.mkdir(exist_ok=True)
+              payload.write_text(json.dumps({'caseTitle':'Illustrative animated mechanism','sceneMode':'illustration','photoKinds':[],'photos':[],'nativeSlot':False,'visualNotice':'ILLUSTRATIVE VISUAL','cueSubject':row['subjects'][0],'cueAssertion':'illustrative','strict3D':True}))
+              cmd=['node','core/render/render-video.mjs',sid,'--aspect','16:9','--fps','30','--duration','0.1666666667','--stretch','--documentary','--payload','/_case_assets/'+payload.name,'--workers','1','--clip-start','0.60','--clip-end','0.7666666667','--out',str(output)]
+              with (work/(sid+'.log')).open('wb') as log:subprocess.run(cmd,cwd=root,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=90)
+              assert _probe(output,5) and _motion(output,5)
+              ff=subprocess.check_output(['ffmpeg','-v','error','-i',str(output),'-f','framemd5','-'],text=True)
+              hashes=[x.rsplit(',',1)[-1].strip() for x in ff.splitlines() if x and not x.startswith('#')]
+              assert len(hashes)==5 and len(set(hashes))==5
+              report.update(status='PASS',decoded_frames=5,unique_frames=5,clip_start=.6,clip_end=.7666666667)
+              imgs=[]
+              for n in [0,4]:
+                png=subprocess.check_output(['ffmpeg','-v','error','-i',str(output),'-vf',f"select=eq(n\\,{n}),scale=320:180",'-frames:v','1','-f','image2pipe','-vcodec','png','-'])
+                imgs.append(Image.open(io.BytesIO(png)).convert('RGB'))
+              tiles.append((sid,imgs))
+            except Exception as exc:
+              report['error']=str(exc)[:500]
+              log=work/(sid+'.log')
+              if log.exists():report['renderer_tail']=log.read_text(errors='replace')[-1000:]
+            reports.append(report);print('MECHANISM_PROOF='+json.dumps(report),flush=True)
+          out=work/'report.json';out.write_text(json.dumps({'base':'019582e3caac948530c39ca8e1b52dbbfefa27dd','reports':reports},indent=2))
+          contact=Image.new('RGB',(1280,max(1,(len(tiles)+1)//2)*205),'#17232e');d=ImageDraw.Draw(contact)
+          for i,(sid,imgs) in enumerate(tiles):
+            x=(i%2)*640;y=(i//2)*205
+            for j,img in enumerate(imgs):contact.paste(img,(x+j*320,y))
+            d.text((x+5,y+183),sid,fill='white')
+          picture=work/'contact.jpg';contact.save(picture,quality=88)
+          import base64
+          for p in [out,picture]:
+            body=json.dumps({'message':'Save private mechanism qualification evidence','branch':'mechanisms-cc0-proof-private-dec28','content':base64.b64encode(p.read_bytes()).decode()})
+            subprocess.run(['gh','api','--method','PUT','repos/habiburmunshi314-eng/content-factory-cloud/contents/diagnostics/mechanisms-dec28/'+p.name,'--input','-'],input=body,text=True,check=True,stdout=subprocess.DEVNULL)
+          print('MECHANISM_PROOF_COUNTS='+str(sum(x['status']=='PASS' for x in reports))+'/'+str(len(reports)),flush=True)
+          PY
