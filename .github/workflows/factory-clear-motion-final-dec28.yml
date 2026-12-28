@@ -1,0 +1,37 @@
+name: Verify clear motion final source
+on:
+  push:
+    branches: [factory-clear-motion-final-dec28]
+    paths: [.github/workflows/factory-clear-motion-final-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-clear-motion-final-dec28' && github.event.head_commit.message == 'Verify seven clear motion options for main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: '35e206da9c1ceb22ed8fd0ebcdd0f93ce794faa6'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Full regression and source integrity (already rendered bytes unchanged)
+        run: |
+          set -euo pipefail
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/tests.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^Ran |^FAILED' "$RUNNER_TEMP/tests.log";exit 1; }
+          grep -E '^Ran |^OK' "$RUNNER_TEMP/tests.log"
+          python - <<'PY'
+          from pathlib import Path
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.ms50_clear_motion_rows import ROWS
+          active=[r for r in WINDOWS if r.get('qualification')=='LOCAL_MOTION_VERIFIED']
+          assert len(active)==202 and len(ROWS)==7
+          assert all(verified_native_source(r,Path('style_engine_50')) for r in active)
+          print('CLEAR_FINAL_SCENES=7; VERIFIED_NATIVE_ROWS=202; ACTUAL_PROOF_BYTES_UNCHANGED=1')
+          PY
