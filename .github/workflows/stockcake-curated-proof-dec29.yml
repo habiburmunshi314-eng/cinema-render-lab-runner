@@ -1,4 +1,4 @@
-name: Diagnose curated StockCake ID contract
+name: Curated StockCake production candidate proof
 on:
   push:
     branches: [stockcake-curated-proof-dec29]
@@ -6,31 +6,63 @@ on:
 permissions:
   contents: read
 jobs:
-  diagnose:
+  proof:
+    if: github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/stockcake-curated-proof-dec29'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           repository: habiburmunshi314-eng/content-factory-cloud
-          ref: 'ee86d80e2e9e935431aa6a3808f962505688aee8'
+          ref: 'ada4d701e41832d04d1ada2dc9018a57c30daab2'
           token: ${{ secrets.LAB_REPO_PAT }}
           persist-credentials: false
-      - name: Compare exact supplied ID to documented stock search contract
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare FFmpeg via proven Factory CI setup
         run: |
-          python3 -B - <<'PY'
+          set -euo pipefail
+          sed '/# WARP_403_SHIELD/,$d' scripts/ci_fast_setup.sh | timeout 180 bash
+      - name: Install existing regression dependencies
+        run: |
+          set -euo pipefail
+          timeout 180 pip install -q --disable-pip-version-check requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
+      - name: Regression suite and pinned native row verification
+        run: |
+          set -euo pipefail
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/tests.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^Ran |^FAILED' "$RUNNER_TEMP/tests.log"; tail -60 "$RUNNER_TEMP/tests.log"; exit 1; }
+          grep -E '^Ran |^OK' "$RUNNER_TEMP/tests.log"
+          python -B - <<'PY'
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from pathlib import Path
+          p=[r for r in WINDOWS if r.get('qualification')=='LOCAL_MOTION_VERIFIED']
+          assert len(p)==241,len(p)
+          assert all(verified_native_source(x,Path("style_engine_50")) for x in p)
+          print("VERIFIED_NATIVE_ROWS="+str(len(p)),flush=True)
+          PY
+      - name: One actual user-selected clip via real production adapter
+        run: |
+          set -euo pipefail
+          python -B - <<'PY'
+          import tempfile,subprocess,json
+          from pathlib import Path
           from engine_v72 import stockcake_motion_library as m
-          import re,json
-          c=m.StockClient()
-          row=next(r for r in m.load_catalog() if r['title']=='Farmer in Field')
-          ident=row['id']
-          def redact(s):
-              return re.sub(r'https?://[^\s"<>]+','<URL>',re.sub(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}','<UUID>',s,flags=re.I))
-          x=c.call('get_video',{'id':ident,'locale':'en'})
-          print('ID_LOOKUP_SHAPE',json.dumps([sorted(d.keys()) for d in m._objects(x)])[:2000],flush=True)
-          print('ID_LOOKUP_REDACTED',redact(json.dumps(x))[:2200],flush=True)
-          z=c.call('search_videos',{'query':row['title'],'orientation':'landscape','sort':'relevance','limit':3,'locale':'en'})
-          print('TITLE_SEARCH_SHAPE',json.dumps([sorted(d.keys()) for d in m._objects(z)])[:2000],flush=True)
-          print('TITLE_SEARCH_REDACTED',redact(json.dumps(z))[:2200],flush=True)
-          print('EXACT_FILENAME_ID_RETURNED',any(v==ident for k,v in m._pairs(z) if isinstance(v,str)),flush=True)
+          from engine_v72.factory_native_visuals import _probe,_motion
+          rows=m.load_catalog()
+          print("CURATED_IDS",len(rows),"GENRES",len({r['genre'] for r in rows}),flush=True)
+          words=[dict(word=w,start=i*.5,end=(i+1)*.5-.05,probability=.97) for i,w in enumerate("farmer in field grows crops slowly.".split())]
+          plan=m.plan_gap({},"nature",words,0,180)
+          assert len(plan)==1 and plan[0][2]['curated'] and plan[0][2]['curated']['title']=="Farmer in Field"
+          a,b,p=plan[0]
+          with tempfile.TemporaryDirectory() as td:
+              root=Path(td);used=set()
+              item=m.render_gap(p,b-a,root/'out',root/'cache',used)
+              assert item['source']==m.SOURCE and len(used)==1
+              assert _probe(item['path'],b-a) and _motion(item['path'],b-a)
+              info=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type,width,height,r_frame_rate,nb_frames','-of','json',item['path']]))
+              assert len(info['streams'])==1 and info['streams'][0]['codec_type']=='video'
+              assert info['streams'][0]['width']==1920 and info['streams'][0]['height']==1080
+              assert info['streams'][0]['r_frame_rate']=='30/1'
+              print("LIVE_CURATED_STOCK_PASS",b-a,"frames 1920x1080 30fps silent",flush=True)
           PY
