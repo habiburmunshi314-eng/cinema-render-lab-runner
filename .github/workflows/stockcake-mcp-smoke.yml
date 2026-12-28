@@ -71,6 +71,9 @@ jobs:
               a=tool.get("inputSchema",{})
               return a.get("properties",{}),a.get("required",[])
           def valid_args(p,r,a):
+              for key,value in (("context","Private educational documentary, one landscape stock clip check; no new generation"),("llm_model","OpenAI assistant")):
+                  if key in r and key not in a and p.get(key,{}).get("type")=="string" and not p[key].get("enum"):
+                      a[key]=value
               missing=[x for x in r if x not in a]
               if missing: raise RuntimeError("Unknown required MCP parameters: "+str(missing))
               return a
@@ -79,6 +82,7 @@ jobs:
           rpc("notifications/initialized",{},True)
           tools={x["name"]:x for x in rpc("tools/list",{}).get("tools",[])}
           print("Available tools:",", ".join(sorted(tools)),flush=True)
+          print("Stock tool schemas",json.dumps({k:tools[k].get("inputSchema") for k in ("search_videos","get_video") if k in tools})[:10000],flush=True)
           required={"search_videos","get_video","get_license_info"}
           if not required<=tools.keys(): raise RuntimeError("Stock-video tools not yet available")
           lic=call("get_license_info",{})
@@ -104,6 +108,7 @@ jobs:
                   candidates.append((ident,d))
           if not candidates:
               print("Response keys:",sorted({k for k,x in values(search)})[:60],flush=True)
+              print("Stock search response (bounded)",json.dumps(search)[:1800],flush=True)
               raise RuntimeError("No structured stock video ID returned")
           video_id,summary=candidates[0]
           print("Search returned stock video ID",video_id,"title",str(summary.get("title",summary.get("name","")))[:120],flush=True)
