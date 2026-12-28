@@ -1,0 +1,77 @@
+name: Strict per-file CC0 archive video proof
+on:
+  push:
+    branches: [openfootage-cc0-video-proof-dec29]
+    paths: [.github/workflows/openfootage-cc0-video-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Resolve one real video and confirm source rights
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import urllib.request as U,urllib.parse as P,urllib.error,json,re,html,hashlib,pathlib,os
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          ua="ContentFactory-ArchiveVideoProof/1.0 (+https://github.com/habiburmunshi314-eng/cinema-render-lab-runner)"
+          def api(query):
+              url="https://commons.wikimedia.org/w/api.php?"+P.urlencode(dict(action="query",format="json",formatversion=2,maxlag=5,prop="imageinfo",iiprop="url|size|mime|mediatype|extmetadata",iiextmetadatafilter="License|LicenseUrl|LicenseShortName|NonFree|Restrictions|AttributionRequired|Artist|Credit|ImageDescription|DateTimeOriginal|Categories",iiextmetadatalanguage="en",**query))
+              with U.urlopen(U.Request(url,headers={"User-Agent":ua,"Accept":"application/json"}),timeout=20) as r: data=json.loads(r.read(2_000_001))
+              if "error" in data: raise RuntimeError("API error; stop without retry")
+              return data.get("query",{}).get("pages",[])
+          def clear(t):return html.unescape(re.sub(r"<[^>]+>","",str(t or ""))).strip()
+          def validated(page):
+              ii=(page.get("imageinfo") or [{}])[0];m=ii.get("extmetadata") or {}
+              val=lambda k:clear((m.get(k) or {}).get("value"))
+              u=P.urlparse(str(ii.get("url","")))
+              if not (str(val("License")).lower() in ("cc-zero","cc0") and re.fullmatch(r"https?://creativecommons\.org/publicdomain/zero/1\.0(?:/deed\.[a-z-]+)?/?",val("LicenseUrl")) and "cc0" in val("LicenseShortName").lower() and val("NonFree").lower()!="true" and val("Restrictions")=="" and val("AttributionRequired").lower()!="true"):return None
+              if not (ii.get("mediatype")=="VIDEO" and ii.get("mime") in ("video/webm","video/mp4","application/ogg","video/ogg") and ii.get("width",0)>=1280 and ii.get("height",0)>=720 and ii["width"]>ii["height"] and 0<ii.get("size",0)<=64*1024*1024 and u.scheme=="https" and u.hostname=="upload.wikimedia.org" and u.path.startswith("/wikipedia/commons/")):return None
+              if not val("Artist") or not re.search(r"own work|self-published",val("Credit")+" "+val("Categories"),re.I):return None
+              if re.search(r"AI.generated|animation|render|simulation|music|soundtrack",val("ImageDescription")+" "+val("Categories"),re.I):return None
+              return dict(title=page["title"],creator=val("Artist"),license="CC0-1.0",license_url=val("LicenseUrl"),source_page=ii["descriptionurl"],url=ii["url"],description=val("ImageDescription"),size=ii["size"],width=ii["width"],height=ii["height"])
+          results=api(dict(generator="search",gsrsearch='elephant filetype:video incategory:"CC-Zero"',gsrnamespace=6,gsrlimit=8))
+          candidates=[r for p in results if (r:=validated(p))]
+          print("AUTOMATIC_CC0_VIDEO_CANDIDATES",len(candidates),"from",len(results),flush=True)
+          if not candidates:
+              page=api(dict(titles="File:Elephant.webm"))
+              candidates=[r for p in page if (r:=validated(p))]
+          if not candidates:raise RuntimeError("No strict item-level CC0 real footage; stop")
+          candidate=next((r for r in candidates if r["title"]=="File:Elephant.webm"),candidates[0])
+          if not re.search(r"elephant",candidate["title"]+" "+candidate["description"],re.I):raise RuntimeError("Wrong subject")
+          print("PER_FILE_RIGHTS_PASS",candidate["title"],candidate["creator"],candidate["license"],flush=True)
+          media=root/"archive-source.webm";h=hashlib.sha256();n=0
+          with U.urlopen(U.Request(candidate["url"],headers={"User-Agent":ua}),timeout=25) as r,media.open("wb") as f:
+              if P.urlparse(r.geturl()).hostname!="upload.wikimedia.org":raise RuntimeError("Unexpected media host")
+              while True:
+                  b=r.read(262144)
+                  if not b:break
+                  n+=len(b)
+                  if n>64*1024*1024:raise RuntimeError("Too large")
+                  f.write(b);h.update(b)
+          if n!=candidate["size"]:raise RuntimeError("Size mismatch")
+          candidate["sha256"]=h.hexdigest()
+          (root/"archive-source.license.json").write_text(json.dumps(candidate))
+          print("CC0_DOWNLOAD_PASS",n,h.hexdigest(),flush=True)
+          PY
+      - name: Decode a silent stock proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          fi
+          ffmpeg -v error -y -i "$RUNNER_TEMP/archive-source.webm" -map 0:v:0 -an -vf 'scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,setsar=1' -frames:v 90 -c:v libx264 -preset veryfast -pix_fmt yuv420p "$RUNNER_TEMP/cc0-proof.mp4"
+          ffprobe -v error -show_entries stream=codec_type,width,height,nb_frames,r_frame_rate -of json "$RUNNER_TEMP/cc0-proof.mp4"
+          ffmpeg -v error -i "$RUNNER_TEMP/cc0-proof.mp4" -an -vf 'fps=1,scale=320:-2' -f framemd5 - > "$RUNNER_TEMP/frames.txt"
+          python3 - <<'PY'
+          import pathlib,os
+          lines=pathlib.Path(os.environ["RUNNER_TEMP"],"frames.txt").read_text().splitlines()
+          hashes={l.split(",")[-1].strip() for l in lines if l and not l.startswith("#")}
+          assert len(hashes)>=2
+          print("STRICT_CC0_ARCHIVE_MOTION_PASS",len(hashes),"unique frames",flush=True)
+          PY
