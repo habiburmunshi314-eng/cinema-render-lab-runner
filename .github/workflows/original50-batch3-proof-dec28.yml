@@ -1,0 +1,107 @@
+name: Original50 batch3 scoped native visual motion proof
+on:
+  push:
+    branches: [original50-batch3-proof-dec28]
+    paths: [.github/workflows/original50-batch3-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/original50-batch3-proof-dec28' && github.event.head_commit.message == 'Verify original50 batch3 isolated geometry native scenes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 'f4e945a3c18e29484747bd0de6481da3bd833654'
+          path: factory
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set up and test private candidate
+        working-directory: factory
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
+          npm --prefix style_engine_50 ci --ignore-scripts >"$RUNNER_TEMP/original50-npm.log" 2>&1
+          if python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/original50-tests.log" 2>&1; then
+            echo true >"$RUNNER_TEMP/original50-tests-pass"
+          else
+            echo false >"$RUNNER_TEMP/original50-tests-pass"
+          fi
+          grep -E '^Ran |^OK|^FAILED|^FAIL:|^ERROR:' "$RUNNER_TEMP/original50-tests.log" || true
+      - name: Actual native 1080p30 silent five-frame proofs and private contacts
+        working-directory: factory
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          PVT: habiburmunshi314-eng/content-factory-cloud
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$PVT --jq .private)" = true
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          python - <<'PY'
+          import os,json,subprocess,base64,time,hashlib,traceback
+          from pathlib import Path
+          from PIL import Image,ImageDraw
+          from engine_v72 import factory_native_visuals as f
+          from engine_v72.factory_visual_coverage import probe_video_frames
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from engine_v72.ms50_original50_recovered_batch3_rows import ROWS
+          from engine_v72.ms50_visual_intent import infer_intent
+          root=Path(os.environ['RUNNER_TEMP'])/'original50-proof';root.mkdir()
+          tests=Path(os.environ['RUNNER_TEMP'])/'original50-tests-pass'
+          test_pass=tests.read_text().strip()=='true'
+          cells=Image.new('RGB',(1200,((len(ROWS)+2)//3)*252),(8,15,24))
+          draw=ImageDraw.Draw(cells); summary=[]
+          for i,row in enumerate(ROWS):
+              rid=row['id']; src=verified_native_source(row,Path('style_engine_50'))
+              a=time.monotonic();result={'id':rid,'source_integrity':src,'frames':0,'status':'FAIL'}
+              x,y=(i%3)*400,(i//3)*252
+              try:
+                  assert src
+                  cue=dict(row=row,subject=row['subjects'][0],assertion='illustrative',title=rid,start=0,end=5,visual_intent=infer_intent(row['description']).payload())
+                  item=f.render_native(f._cue_record(cue,90,i),5,root/'motion')
+                  assert probe_video_frames(item['path'])==5 and f._motion(item['path'],5)
+                  meta=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',item['path']]))
+                  streams=meta['streams']; assert len(streams)==1 and streams[0]['codec_type']=='video'
+                  assert streams[0]['width']==1920 and streams[0]['height']==1080 and streams[0]['r_frame_rate']=='30/1'
+                  # Require five distinct decoded frame hashes.
+                  md5=subprocess.check_output(['ffmpeg','-v','error','-i',item['path'],'-f','framemd5','-']).decode()
+                  hashes=[ln.split(',')[-1].strip() for ln in md5.splitlines() if ln and not ln.startswith('#')]
+                  assert len(hashes)==len(set(hashes))==5
+                  jpg=root/f'{i}.jpg'
+                  subprocess.run(['ffmpeg','-y','-v','error','-i',item['path'],'-vf','scale=400:225','-frames:v','1',str(jpg)],check=True)
+                  cells.paste(Image.open(jpg).convert('RGB'),(x,y))
+                  result.update(status='PASS',frames=5,unique_frame_hashes=5,video_sha256=hashlib.sha256(Path(item['path']).read_bytes()).hexdigest())
+              except Exception as exc:
+                  result.update(error=type(exc).__name__,detail=str(exc)[:250],traceback=traceback.format_exc()[-3000:])
+                  draw.text((x+7,y+100),'HELD: '+type(exc).__name__,fill='white')
+              result['seconds']=round(time.monotonic()-a,2);summary.append(result)
+              draw.text((x+6,y+226),rid,fill='white')
+              print(f'ORIGINAL50_NATIVE_PROOF={rid}:{result["frames"]}F:{result["status"]}:{result["seconds"]:.1f}s',flush=True)
+          cells.save(root/'contact.jpg',quality=88)
+          active=[row for row in WINDOWS if row.get('qualification')=='LOCAL_MOTION_VERIFIED']
+          report={'candidate':'f4e945a3c18e29484747bd0de6481da3bd833654','tests_pass':test_pass,'motion':summary,'active_source_integrity':sum(verified_native_source(row,Path('style_engine_50')) for row in active),'active_candidate_rows':len(active)}
+          (root/'report.json').write_text(json.dumps(report,indent=2))
+          for file in ['contact.jpg','report.json']:
+              body={'message':'Private original50 visual proof','branch':'original50-batch3-proof-private-dec28','content':base64.b64encode((root/file).read_bytes()).decode()}
+              path='repos/'+os.environ['PVT']+'/contents/diagnostics/original50-batch3-dec28/'+file
+              for attempt in range(5):
+                  proc=subprocess.run(['gh','api','--method','PUT',path,'--input','-'],input=json.dumps(body),text=True,capture_output=True)
+                  if proc.returncode==0:break
+                  time.sleep(3+attempt)
+              else:raise RuntimeError('private proof upload failed')
+          # Keep failure details private and not in public log.
+          print('ORIGINAL50_PROOF_REPORT_PRIVATE=1; TESTS_PASS='+str(test_pass)+'; MOTION_PASS='+str(sum(r['status']=='PASS' for r in summary)))
+          if not test_pass:
+              (root/'test-log.txt').write_bytes((Path(os.environ['RUNNER_TEMP'])/'original50-tests.log').read_bytes())
+              body={'message':'Private original50 regression diagnostics','branch':'original50-batch3-proof-private-dec28','content':base64.b64encode((root/'test-log.txt').read_bytes()).decode()}
+              subprocess.run(['gh','api','--method','PUT','repos/'+os.environ['PVT']+'/contents/diagnostics/original50-batch3-dec28/test-log.txt','--input','-'],input=json.dumps(body),text=True,capture_output=True,check=True)
+          PY
