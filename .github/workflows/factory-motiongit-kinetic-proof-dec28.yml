@@ -1,0 +1,87 @@
+name: English MIT MotionGit optional 2D proof
+on:
+  push:
+    branches: [factory-motiongit-kinetic-proof-dec28]
+    paths: [.github/workflows/factory-motiongit-kinetic-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-motiongit-kinetic-proof-dec28' && github.event.head_commit.message == 'Prove three English kinetic graphics' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: '4b8fccf761874cbc02bd6b73fcbd4198f62a0b8a'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Setup and regression checks
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
+          npm --prefix style_engine_50 ci --ignore-scripts >/dev/null 2>&1
+          node --check style_engine_50/styles/motiongit-kinetic-explainer-2d/demo/scene.js
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/tests.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^Ran |^FAILED' "$RUNNER_TEMP/tests.log"; exit 1; }
+          grep -E '^Ran |^OK' "$RUNNER_TEMP/tests.log"
+      - name: Actual 2D explanatory motion and private contacts
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          PVT: habiburmunshi314-eng/content-factory-cloud
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$PVT --jq .private)" = true
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          python - <<'PY'
+          import os,json,subprocess,base64,time,hashlib
+          from pathlib import Path
+          from PIL import Image,ImageDraw
+          from engine_v72 import factory_native_visuals as f
+          root=Path(os.environ['RUNNER_TEMP'])/'clear-motion';root.mkdir(exist_ok=True)
+          engine=Path('style_engine_50').resolve();assets=engine/'_case_assets';assets.mkdir(exist_ok=True)
+          sid='motiongit-kinetic-explainer-2d'
+          modes=[('illustrative_direct_detour_routes_2d',1.5),('illustrative_three_stage_process_2d',1.4),('illustrative_width_height_dimensions_2d',1.75)]
+          result=[];canvas=Image.new('RGB',(1280,2*240),(9,17,26));draw=ImageDraw.Draw(canvas)
+          for i,(subject,start) in enumerate(modes):
+              meta={'caseTitle':'Educational illustration','sceneMode':'illustration','photoKinds':[],'photos':[],'nativeSlot':False,'cueSubject':subject,'cueAssertion':'illustrative','strict3D':True}
+              pf=assets/f'clear-proof-{i}.json';pf.write_text(json.dumps(meta))
+              out=root/f'{i}.mp4'
+              now=time.monotonic()
+              cmd=['node','core/render/render-video.mjs',sid,'--aspect','16:9','--fps','30','--duration',f'{5/30:.10f}','--stretch','--documentary','--payload','/_case_assets/'+pf.name,'--workers','1','--clip-start',str(start),'--clip-end',str(start+5/30),'--out',str(out)]
+              try:
+                  with (root/f'{i}.log').open('wb') as log:subprocess.run(cmd,cwd=engine,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=180)
+                  framehash=subprocess.check_output(['ffmpeg','-v','error','-i',str(out),'-f','framemd5','-'],text=True)
+                  unique=len(set(x.split(',')[-1].strip() for x in framehash.splitlines() if x and not x.startswith('#')))
+                  ok=f._probe(out,5) and f._motion(out,5) and unique==5
+                  jpg=root/f'{i}.jpg'
+                  subprocess.run(['ffmpeg','-y','-v','error','-i',str(out),'-frames:v','1','-vf','scale=640:216:force_original_aspect_ratio=decrease,pad=640:216:(ow-iw)/2:(oh-ih)/2',str(jpg)],check=True)
+                  canvas.paste(Image.open(jpg).convert('RGB'),((i%2)*640,(i//2)*240))
+                  result.append({'subject':subject,'status':'PASS' if ok else 'HOLD','unique':unique,'seconds':round(time.monotonic()-now,2),'sample_start':start})
+              except Exception as ex:
+                  result.append({'subject':subject,'status':'HOLD','type':type(ex).__name__,'seconds':round(time.monotonic()-now,2)})
+              draw.text(((i%2)*640+8,(i//2)*240+217),subject+' '+result[-1]['status'],fill='white')
+              print('KINETIC_MOTION_PROOF='+json.dumps(result[-1]),flush=True)
+          canvas.save(root/'contact.jpg',quality=87)
+          demo=engine/'styles'/sid/'demo'
+          hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in demo.iterdir() if p.is_file()}
+          canonical=hashlib.sha256((demo/'index.html').read_bytes().rstrip(b'\n')+b'\n').hexdigest()
+          report={'source':'4b8fccf761874cbc02bd6b73fcbd4198f62a0b8a','style':sid,'canonical_index_sha256':canonical,'hashes':hashes,'scenes':result}
+          (root/'report.json').write_text(json.dumps(report,indent=2))
+          for file in ('contact.jpg','report.json'):
+              body={'message':'Private clear motion proof','branch':'factory-motiongit-kinetic-proof-private-dec28','content':base64.b64encode((root/file).read_bytes()).decode()}
+              path='repos/'+os.environ['PVT']+'/contents/diagnostics/motiongit-kinetic-dec28/'+file
+              for attempt in range(6):
+                  r=subprocess.run(['gh','api','--method','PUT',path,'--input','-'],input=json.dumps(body),text=True,capture_output=True)
+                  if r.returncode==0:break
+                  time.sleep(3+attempt*2)
+              else:raise RuntimeError('private proof upload failed')
+          print('KINETIC_MOTION_PROOF_FINISHED='+str(sum(r['status']=='PASS' for r in result))+'/3',flush=True)
+          PY
