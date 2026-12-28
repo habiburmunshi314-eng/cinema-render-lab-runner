@@ -18,6 +18,7 @@ jobs:
           URL = "https://stockcake.com/api/mcp"
           headers = {"Content-Type":"application/json", "Accept":"application/json, text/event-stream", "User-Agent":"ContentFactory-StockCake-MCP/1.0 (GitHub Actions; stock video smoke test)"}
           seq = 0
+          stock_conversation_id = None
           def rpc(method, params=None, notify=False):
               global seq
               seq += 1
@@ -41,7 +42,13 @@ jobs:
               if "error" in data: raise RuntimeError("MCP error: "+str(data["error"])[:300])
               return data.get("result",{})
           def call(name,args):
+              global stock_conversation_id
+              if stock_conversation_id and name in ("search_videos","get_video"):args=dict(args,conversation_id=stock_conversation_id)
               out=rpc("tools/call",{"name":name,"arguments":args})
+              for key,value in values(out):
+                  if key=="conversation_id" and isinstance(value,str) and value and not stock_conversation_id:
+                      stock_conversation_id=value
+                      break
               if out.get("isError"): raise RuntimeError(name+" returned error")
               return out
           def objects(v):
@@ -71,7 +78,7 @@ jobs:
               a=tool.get("inputSchema",{})
               return a.get("properties",{}),a.get("required",[])
           def valid_args(p,r,a):
-              for key,value in (("context","Private educational documentary, one landscape stock clip check; no new generation"),("llm_model","OpenAI assistant")):
+              for key,value in (("context","Private educational documentary, one landscape stock clip check; no new generation"),("llm_model","unknown")):
                   if key in r and key not in a and p.get(key,{}).get("type")=="string" and not p[key].get("enum"):
                       a[key]=value
               missing=[x for x in r if x not in a]
@@ -90,7 +97,7 @@ jobs:
           print("CC0 license metadata returned",flush=True)
           p,r=props(tools["search_videos"]);a={}
           for k in ("query","q","search","keyword","text","search_query"):
-              if k in p: a[k]="galaxy spiral";break
+              if k in p: a[k]="ocean waves crashing";break
           else: raise RuntimeError("Search query parameter not identified")
           if "orientation" in p:
               choices=p["orientation"].get("enum",[])
@@ -110,13 +117,14 @@ jobs:
               print("Response keys:",sorted({k for k,x in values(search)})[:60],flush=True)
               print("Stock search response (bounded)",json.dumps(search)[:1800],flush=True)
               raise RuntimeError("No structured stock video ID returned")
-          video_id,summary=candidates[0]
+          video_id,summary=next(((i,x) for i,x in candidates if re.search(r"\b(?:ocean|sea|waves?|coast)\b",str(x.get("title",x.get("name",""))),re.I)),candidates[0])
           print("Search returned stock video ID",video_id,"title",str(summary.get("title",summary.get("name","")))[:120],flush=True)
           p,r=props(tools["get_video"]);a={}
           for k in ("video_id","videoId","id","slug"):
               if k in p:a[k]=video_id;break
           else: raise RuntimeError("Video ID parameter not identified")
           video=call("get_video",valid_args(p,r,a))
+          print("Video metadata:",json.dumps({k:v for k,v in values(video) if k.lower() in ("title","width","height","duration","duration_seconds","durationseconds","resolution","size_bytes","bytes","has_audio","hasaudio","license") and isinstance(v,(str,int,float,bool))})[:1500],flush=True)
           urls=[]
           for k,v in values(video):
               if isinstance(v,str) and v.startswith("https://") and (".mp4" in urllib.parse.urlparse(v).path.lower() or k.lower() in ("mp4_url","mp4url","videourl","video_url","downloadurl","download_url","mp4","directurl","direct_url")):
@@ -136,10 +144,11 @@ jobs:
                   if u.scheme!="https" or not u.hostname or not (u.hostname=="stockcake.com" or u.hostname.endswith(".stockcake.com")) or u.username or u.password:raise RuntimeError("Unexpected media redirect")
                   return super().redirect_request(req,fp,code,msg,h,newurl)
           with tempfile.TemporaryDirectory() as td:
-              dest=os.path.join(td,"stock.mp4");cap=32*1024*1024;size=0;sha=hashlib.sha256()
+              dest=os.path.join(td,"stock.mp4");cap=128*1024*1024;size=0;sha=hashlib.sha256()
               try:
                   with urllib.request.build_opener(SafeRedirect()).open(urllib.request.Request(url,headers={"User-Agent":headers["User-Agent"]}),timeout=25) as resp,open(dest,"wb") as f:
                       cl=resp.headers.get("Content-Length")
+                      print("Media HTTP",resp.status,"Content-Length",cl,"Content-Type",resp.headers.get("Content-Type"),flush=True)
                       if cl and int(cl)>cap: raise RuntimeError("Clip exceeds smoke size cap")
                       while True:
                           b=resp.read(256*1024)
