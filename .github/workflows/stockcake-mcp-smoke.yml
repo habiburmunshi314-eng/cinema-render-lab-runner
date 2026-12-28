@@ -1,0 +1,153 @@
+name: StockCake official MCP one-clip smoke
+on:
+  push:
+    branches: [stockcake-mcp-smoke-20261228]
+    paths: ['.github/workflows/stockcake-mcp-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify existing public-domain video on official MCP
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.parse, urllib.error, hashlib, subprocess, tempfile, os, re, ipaddress
+          URL = "https://stockcake.com/api/mcp"
+          headers = {"Content-Type":"application/json", "Accept":"application/json, text/event-stream"}
+          seq = 0
+          def rpc(method, params=None, notify=False):
+              global seq
+              seq += 1
+              body={"jsonrpc":"2.0","method":method}
+              if not notify: body["id"]=seq
+              if params is not None: body["params"]=params
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(URL, data=json.dumps(body).encode(), headers=headers), timeout=15) as r:
+                      print(method, "HTTP", r.status, flush=True)
+                      if r.headers.get("Mcp-Session-Id"): headers["Mcp-Session-Id"]=r.headers["Mcp-Session-Id"]
+                      raw=r.read(1_000_001).decode("utf-8")
+              except urllib.error.HTTPError as e:
+                  raise RuntimeError(f"Official MCP returned HTTP {e.code}; stopping without retry.") from None
+              if not raw: return {}
+              if len(raw)>1_000_000: raise RuntimeError("Oversized MCP response")
+              try: data=json.loads(raw)
+              except json.JSONDecodeError:
+                  data=next((json.loads(l[6:]) for l in raw.splitlines() if l.startswith("data: ") and l[6:].startswith("{")),None)
+              if not isinstance(data,dict): raise RuntimeError("Unexpected MCP response")
+              if "error" in data: raise RuntimeError("MCP error: "+str(data["error"])[:300])
+              return data.get("result",{})
+          def call(name,args):
+              out=rpc("tools/call",{"name":name,"arguments":args})
+              if out.get("isError"): raise RuntimeError(name+" returned error")
+              return out
+          def objects(v):
+              if isinstance(v,dict):
+                  yield v
+                  for x in v.values(): yield from objects(x)
+              elif isinstance(v,list):
+                  for x in v: yield from objects(x)
+              elif isinstance(v,str):
+                  try:
+                      obj=json.loads(v)
+                      if not isinstance(obj,str): yield from objects(obj)
+                  except (ValueError,TypeError): pass
+          def values(v):
+              if isinstance(v,dict):
+                  for k,x in v.items():
+                      yield k,x
+                      yield from values(x)
+              elif isinstance(v,list):
+                  for x in v: yield from values(x)
+              elif isinstance(v,str):
+                  try:
+                      obj=json.loads(v)
+                      if not isinstance(obj,str): yield from values(obj)
+                  except (ValueError,TypeError): pass
+          def props(tool):
+              a=tool.get("inputSchema",{})
+              return a.get("properties",{}),a.get("required",[])
+          def valid_args(p,r,a):
+              missing=[x for x in r if x not in a]
+              if missing: raise RuntimeError("Unknown required MCP parameters: "+str(missing))
+              return a
+          init=rpc("initialize",{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"Content Factory runner stock video smoke","version":"1.0"}})
+          headers["MCP-Protocol-Version"]=init.get("protocolVersion","2025-03-26")
+          rpc("notifications/initialized",{},True)
+          tools={x["name"]:x for x in rpc("tools/list",{}).get("tools",[])}
+          print("Available tools:",", ".join(sorted(tools)),flush=True)
+          required={"search_videos","get_video","get_license_info"}
+          if not required<=tools.keys(): raise RuntimeError("Stock-video tools not yet available")
+          lic=call("get_license_info",{})
+          if not re.search(r"CC0|creativecommons\.org/publicdomain/zero",json.dumps(lic),re.I): raise RuntimeError("CC0 license not confirmed")
+          print("CC0 license metadata returned",flush=True)
+          p,r=props(tools["search_videos"]);a={}
+          for k in ("query","q","search","keyword","text","search_query"):
+              if k in p: a[k]="galaxy spiral";break
+          else: raise RuntimeError("Search query parameter not identified")
+          if "orientation" in p:
+              choices=p["orientation"].get("enum",[])
+              a["orientation"]="landscape" if not choices or "landscape" in choices else ("horizontal" if "horizontal" in choices else choices[0])
+          for k in ("limit","page_size","pageSize","per_page","perPage"):
+              if k in p:
+                  minval=p[k].get("minimum",1);a[k]=max(minval,3);break
+          if "page" in p and "page" in r:a["page"]=1
+          if "sort" in p and "sort" in r:a["sort"]="relevance"
+          search=call("search_videos",valid_args(p,r,a))
+          candidates=[]
+          for d in objects(search):
+              ident=next((str(d[k]) for k in ("videoId","video_id","id") if k in d and isinstance(d[k],(str,int))),None)
+              if ident and len(ident)<180 and (any(k in d for k in ("title","name","slug","duration","width","videoUrl","video_url","pageUrl","page_url","url"))):
+                  candidates.append((ident,d))
+          if not candidates:
+              print("Response keys:",sorted({k for k,x in values(search)})[:60],flush=True)
+              raise RuntimeError("No structured stock video ID returned")
+          video_id,summary=candidates[0]
+          print("Search returned stock video ID",video_id,"title",str(summary.get("title",summary.get("name","")))[:120],flush=True)
+          p,r=props(tools["get_video"]);a={}
+          for k in ("video_id","videoId","id","slug"):
+              if k in p:a[k]=video_id;break
+          else: raise RuntimeError("Video ID parameter not identified")
+          video=call("get_video",valid_args(p,r,a))
+          urls=[]
+          for k,v in values(video):
+              if isinstance(v,str) and v.startswith("https://") and (".mp4" in urllib.parse.urlparse(v).path.lower() or k.lower() in ("mp4_url","mp4url","videourl","video_url","downloadurl","download_url","mp4","directurl","direct_url")):
+                  urls.append(v)
+          if not urls:
+              for _,v in values(video):
+                  if isinstance(v,str): urls.extend(re.findall(r'https://[^\s"<>]+\.mp4(?:\?[^\s"<>]*)?',v))
+          if not urls: raise RuntimeError("No direct MP4 URL returned")
+          url=urls[0]; parsed=urllib.parse.urlparse(url)
+          if parsed.scheme!="https" or not parsed.hostname or parsed.username or parsed.password or parsed.port not in (None,443):raise RuntimeError("Unsafe media URL")
+          host=parsed.hostname.lower()
+          if not (host=="stockcake.com" or host.endswith(".stockcake.com")):raise RuntimeError("Unverified CDN hostname: "+host)
+          print("Direct MP4 returned by get_video; host",host,flush=True)
+          class SafeRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,req,fp,code,msg,h,newurl):
+                  u=urllib.parse.urlparse(newurl)
+                  if u.scheme!="https" or not u.hostname or not (u.hostname=="stockcake.com" or u.hostname.endswith(".stockcake.com")) or u.username or u.password:raise RuntimeError("Unexpected media redirect")
+                  return super().redirect_request(req,fp,code,msg,h,newurl)
+          with tempfile.TemporaryDirectory() as td:
+              dest=os.path.join(td,"stock.mp4");cap=32*1024*1024;size=0;sha=hashlib.sha256()
+              try:
+                  with urllib.request.build_opener(SafeRedirect()).open(url,timeout=25) as resp,open(dest,"wb") as f:
+                      cl=resp.headers.get("Content-Length")
+                      if cl and int(cl)>cap: raise RuntimeError("Clip exceeds smoke size cap")
+                      while True:
+                          b=resp.read(256*1024)
+                          if not b:break
+                          size+=len(b)
+                          if size>cap:raise RuntimeError("Clip exceeds smoke size cap")
+                          sha.update(b);f.write(b)
+              except urllib.error.HTTPError as e:raise RuntimeError(f"Stock media returned HTTP {e.code}; stopping without retry") from None
+              meta=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=codec_name,width,height,duration,avg_frame_rate","-of","json",dest],timeout=20))
+              st=meta["streams"][0]
+              if st["width"]<=st["height"]:raise RuntimeError("Clip isn't landscape")
+              if float(st.get("duration","0"))<=0:raise RuntimeError("Clip duration invalid")
+              hashes=subprocess.check_output(["ffmpeg","-v","error","-i",dest,"-t","1","-an","-vf","fps=3,scale=320:-2","-f","framemd5","-"],timeout=20,text=True)
+              rows=[l.split(",")[-1].strip() for l in hashes.splitlines() if l and not l.startswith("#")]
+              if len(set(rows))<2:raise RuntimeError("Clip decoded but did not demonstrate moving frames")
+              print("PASS: existing CC0 MP4 downloaded, decoded and motion verified",json.dumps(st),"bytes",size,"sha256",sha.hexdigest(),"unique silent frame hashes",len(set(rows)),flush=True)
+          PY
