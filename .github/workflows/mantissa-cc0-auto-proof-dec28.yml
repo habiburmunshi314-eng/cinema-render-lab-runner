@@ -1,0 +1,52 @@
+name: Mantissa CC0 catalog and silent routing regression
+on:
+  push:
+    branches: [mantissa-cc0-auto-proof-dec28]
+    paths: [.github/workflows/mantissa-cc0-auto-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/mantissa-cc0-auto-proof-dec28' && github.event.head_commit.message == 'Verify Mantissa genre mapping and silent routing' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: '21f8e2c3286a2e8ef188f38259ab896c9fc7aca5'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Existing factory regression and catalog routing
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/tests.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^Ran |^FAILED' "$RUNNER_TEMP/tests.log"; tail -30 "$RUNNER_TEMP/tests.log"; exit 1; }
+          grep -E '^Ran |^OK' "$RUNNER_TEMP/tests.log"
+          python - <<'PY'
+          import json
+          from engine_v72.mantissa_motion_library import CATALOG,valid_row
+          from engine_v72.ms50_native_cue_windows import WINDOWS
+          d=json.loads(CATALOG.read_text())
+          assert len(d['assets'])==127 and all(valid_row(r) for r in d['assets'])
+          print('MANTISSA_CATALOG='+str(len(d['assets'])),flush=True)
+          print('NATIVE_VERIFIED_ROWS='+str(sum(r.get('qualification')=='LOCAL_MOTION_VERIFIED' for r in WINDOWS)),flush=True)
+          PY
+      - name: Silent output technical validation with synthetic source only
+        run: |
+          set -euo pipefail
+          ffmpeg -hide_banner -v error -f lavfi -i testsrc2=size=320x180:rate=30 -f lavfi -i sine=frequency=300 -t 2 -c:v libx264 -c:a aac "$RUNNER_TEMP/test.mp4"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from engine_v72.mantissa_motion_library import normalize
+          from engine_v72.factory_native_visuals import _probe
+          p=Path(os.environ['RUNNER_TEMP'])
+          normalize(p/'test.mp4',p/'silent.mp4',45)
+          assert _probe(p/'silent.mp4',45)
+          print('SILENT_OUTPUT_PROBE_PASS',flush=True)
+          PY
