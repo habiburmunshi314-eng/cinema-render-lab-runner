@@ -23,8 +23,9 @@ jobs:
       - name: Full regression and source integrity (already rendered bytes unchanged)
         run: |
           set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
           pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
-          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/tests.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^Ran |^FAILED' "$RUNNER_TEMP/tests.log";exit 1; }
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/tests.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^Ran |^FAILED|^AssertionError:|^FileNotFoundError:|^subprocess.CalledProcessError:|^CardError:' "$RUNNER_TEMP/tests.log";exit 1; }
           grep -E '^Ran |^OK' "$RUNNER_TEMP/tests.log"
           python - <<'PY'
           from pathlib import Path
