@@ -8,7 +8,7 @@ permissions:
 jobs:
   proof:
     if: github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/stockcake-curated-proof-dec29'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -20,14 +20,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Prepare FFmpeg via proven Factory CI setup
+        run: |
+          set -euo pipefail
+          sed '/# WARP_403_SHIELD/,$d' scripts/ci_fast_setup.sh | timeout 180 bash
+      - name: Install existing regression dependencies
+        run: |
+          set -euo pipefail
+          timeout 180 pip install -q --disable-pip-version-check requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
       - name: Regression suite and pinned native row verification
         run: |
           set -euo pipefail
-          if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq --no-install-recommends ffmpeg
-          fi
-          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
           python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/tests.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^Ran |^FAILED' "$RUNNER_TEMP/tests.log"; tail -60 "$RUNNER_TEMP/tests.log"; exit 1; }
           grep -E '^Ran |^OK' "$RUNNER_TEMP/tests.log"
           python -B - <<'PY'
