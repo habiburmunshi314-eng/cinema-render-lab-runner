@@ -1,0 +1,90 @@
+name: CC0 AETHER passive robotic motion proof
+on:
+  push:
+    branches: [atlas-cc0-aether-proof-dec28]
+    paths: [.github/workflows/atlas-cc0-aether-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/atlas-cc0-aether-proof-dec28' && github.event.head_commit.message == 'Prove passive AETHER CC0 motion' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 'bc5e89d1420ac6d36ce368bf4402c15ed2943806'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Setup
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
+          npm --prefix style_engine_50 ci --ignore-scripts >/dev/null 2>&1
+          node --check style_engine_50/styles/atlas-cc0-aether-locomotion/demo/scene.js
+      - name: Verify pinned asset and proof actual passive motion
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+          PVT: habiburmunshi314-eng/content-factory-cloud
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$PVT --jq .private)" = true
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          python - <<'PY'
+          import json,hashlib,time,subprocess,base64,os,urllib.request
+          from pathlib import Path
+          from PIL import Image,ImageDraw
+          from engine_v72 import factory_native_visuals as f
+          root=Path(os.environ['RUNNER_TEMP'])/'atlas-proof';root.mkdir(exist_ok=True)
+          eng=Path('style_engine_50').resolve();sid='atlas-cc0-aether-locomotion';demo=eng/'styles'/sid/'demo'
+          pack=demo/'assets';pack.mkdir()
+          row=json.loads((demo/'asset-manifest.json').read_text())[0]
+          with urllib.request.urlopen(row['source_url'],timeout=35) as resp:
+              b=resp.read(row['size']+1)
+          assert len(b)==row['size'] and hashlib.sha256(b).hexdigest()==row['sha256'] and hashlib.md5(b).hexdigest()==row['md5']
+          (pack/row['file']).write_bytes(b)
+          assets=eng/'_case_assets';assets.mkdir(exist_ok=True)
+          modes=[('illustrative_fictional_humanoid_robot_idle',.9),('illustrative_fictional_humanoid_robot_walking',.38),('illustrative_fictional_humanoid_robot_running',.3)]
+          result=[];canvas=Image.new('RGB',(1280,720),(12,22,28));draw=ImageDraw.Draw(canvas)
+          for i,(subject,start) in enumerate(modes):
+              meta={'caseTitle':'Illustrative fictional robotic motion','sceneMode':'illustration','photoKinds':[],'photos':[],'nativeSlot':False,'cueSubject':subject,'cueAssertion':'illustrative','strict3D':True}
+              pf=assets/f'atlas-proof-{i}.json';pf.write_text(json.dumps(meta))
+              out=root/f'{i}.mp4';now=time.monotonic()
+              try:
+                  cmd=['node','core/render/render-video.mjs',sid,'--aspect','16:9','--fps','30','--duration',f'{5/30:.10f}','--stretch','--documentary','--payload','/_case_assets/'+pf.name,'--workers','1','--clip-start',str(start),'--clip-end',str(start+5/30),'--out',str(out)]
+                  with (root/f'{i}.log').open('wb') as log:subprocess.run(cmd,cwd=eng,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=180)
+                  framehash=subprocess.check_output(['ffmpeg','-v','error','-i',str(out),'-f','framemd5','-'],text=True)
+                  unique=len(set(x.split(',')[-1].strip() for x in framehash.splitlines() if x and not x.startswith('#')))
+                  ok=f._probe(out,5) and f._motion(out,5) and unique==5
+                  jpg=root/f'{i}.jpg'
+                  subprocess.run(['ffmpeg','-y','-v','error','-i',str(out),'-vf','scale=640:360','-frames:v','1',str(jpg)],check=True)
+                  canvas.paste(Image.open(jpg).convert('RGB'),((i%2)*640,(i//2)*360))
+                  result.append(dict(subject=subject,status='PASS' if ok else 'HOLD',unique=unique,sample_start=start,seconds=round(time.monotonic()-now,2)))
+              except Exception as exc:
+                  result.append(dict(subject=subject,status='HOLD',type=type(exc).__name__))
+                  print((root/f'{i}.log').read_text()[-3000:] if (root/f'{i}.log').exists() else str(exc),flush=True)
+              draw.text(((i%2)*640+5,(i//2)*360+340),subject+' '+result[-1]['status'],fill='white')
+              print('ATLAS_MOTION_PROOF='+json.dumps(result[-1]),flush=True)
+          canvas.save(root/'contact.jpg',quality=87)
+          hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in demo.iterdir() if p.is_file()}
+          canonical=hashlib.sha256((demo/'index.html').read_bytes().rstrip(b'\n')+b'\n').hexdigest()
+          report={'source':'bc5e89d1420ac6d36ce368bf4402c15ed2943806','style':sid,'canonical_index_sha256':canonical,'hashes':hashes,'scenes':result,'asset':row}
+          (root/'report.json').write_text(json.dumps(report,indent=2))
+          for file in ('contact.jpg','report.json'):
+              body={'message':'Private passive robotics proof','branch':'atlas-cc0-proof-private-dec28','content':base64.b64encode((root/file).read_bytes()).decode()}
+              path='repos/'+os.environ['PVT']+'/contents/diagnostics/atlas-cc0-dec28/'+file
+              for attempt in range(5):
+                  p=subprocess.run(['gh','api','--method','PUT',path,'--input','-'],input=json.dumps(body),text=True,capture_output=True)
+                  if p.returncode==0:break
+                  time.sleep(3+attempt*2)
+              else:raise RuntimeError('private report upload failed')
+          print('ATLAS_PROOF_FINISHED='+str(sum(r['status']=='PASS' for r in result))+'/3',flush=True)
+          PY
