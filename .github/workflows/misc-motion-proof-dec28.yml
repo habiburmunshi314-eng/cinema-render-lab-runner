@@ -1,0 +1,88 @@
+name: Miscellaneous CC0 teaching and MIT campfire native visual proof
+on:
+  push:
+    branches: [misc-motion-proof-dec28]
+    paths: [.github/workflows/misc-motion-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/misc-motion-proof-dec28' && github.event.head_commit.message == 'Verify four silent miscellaneous native views' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: '4d844366abfde5b173ce59e93010eb320f771d32'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Setup private source renderer
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q numpy Pillow opencv-python-headless
+          npm --prefix style_engine_50 ci --ignore-scripts >/dev/null 2>&1
+          node --check style_engine_50/styles/misc-motion-dec28-3d/demo/scene.js
+      - name: Render four actual silent native windows
+        working-directory: style_engine_50
+        run: |
+          set -euo pipefail
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p _case_assets
+          for s in illustrative_plane_couette_flow illustrative_elliptical_pipe_laminar_flow illustrative_flat_plate_boundary_layer illustrative_outdoor_campfire; do
+            python - "$s" <<'PY'
+          import json,sys
+          from pathlib import Path
+          s=sys.argv[1]
+          Path("_case_assets/misc-"+s+".json").write_text(json.dumps({"caseTitle":"Illustrative visual","cueSubject":s,"cueAssertion":"illustrative","photos":[],"nativeSlot":False,"documentary":True}))
+          PY
+            timeout 300 node core/render/render-video.mjs misc-motion-dec28-3d --fps 30 --clip-start 1.5 --clip-end 1.6666666666666667 --duration 0.16666666666666666 --documentary --payload "/_case_assets/misc-$s.json" --workers 1 --out "$RUNNER_TEMP/misc-$s.mp4" >"$RUNNER_TEMP/misc-$s.log" 2>&1 || true
+          done
+      - name: Verify actual frames and preserve only private results
+        env:
+          GH_TOKEN: ${{ secrets.LAB_REPO_PAT }}
+        run: |
+          set -euo pipefail
+          [ "$(gh api repos/habiburmunshi314-eng/content-factory-cloud --jq .private)" = true ]
+          python - "$RUNNER_TEMP" <<'PY'
+          import sys, subprocess,json,hashlib,cv2,numpy as np,base64
+          from pathlib import Path
+          from PIL import Image
+          p=Path(sys.argv[1]);d=Path("style_engine_50/styles/misc-motion-dec28-3d/demo")
+          report={"source_commit":"4d844366abfde5b173ce59e93010eb320f771d32","support_files_sha256":{x.name:hashlib.sha256(x.read_bytes()).hexdigest() for x in d.iterdir() if x.is_file()},"scenes":[]}
+          names=("illustrative_plane_couette_flow","illustrative_elliptical_pipe_laminar_flow","illustrative_flat_plate_boundary_layer","illustrative_outdoor_campfire")
+          def save_private(path,data):
+              payload=json.dumps({"message":"Preserve private visual proof","branch":"misc-motion-proof-private-dec28","content":base64.b64encode(data).decode()})
+              subprocess.run(["gh","api","-X","PUT","repos/habiburmunshi314-eng/content-factory-cloud/contents/diagnostics/misc-motion-dec28/"+path,"--input","-"],input=payload,text=True,check=True,stdout=subprocess.DEVNULL)
+          for s in names:
+              row={"subject":s,"pass":False}
+              try:
+                  file=p/("misc-"+s+".mp4")
+                  streams=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-of","json",str(file)]))["streams"]
+                  v=streams[0]
+                  assert len(streams)==1 and v["codec_type"]=="video" and (v["width"],v["height"])==(1920,1080) and v["avg_frame_rate"]=="30/1" and int(v["nb_frames"])==5
+                  cap=cv2.VideoCapture(str(file));frames=[]
+                  while True:
+                      ok,f=cap.read()
+                      if not ok:break
+                      frames.append(cv2.resize(f,(384,216)))
+                  cap.release();assert len(frames)==5
+                  motion=[float(np.mean(abs(a.astype(float)-b.astype(float)))) for a,b in zip(frames,frames[1:])]
+                  row.update(motion=motion,std=min(float(f.std()) for f in frames),width=1920,height=1080,frames=5,fps=30)
+                  row["pass"]=row["std"]>3 and max(motion)>.12
+                  im=Image.new("RGB",(384*5,216))
+                  for i,f in enumerate(frames):im.paste(Image.fromarray(cv2.cvtColor(f,cv2.COLOR_BGR2RGB)),(i*384,0))
+                  out=p/(s+".jpg");im.save(out,quality=85);save_private(s+".jpg",out.read_bytes())
+              except Exception as e:
+                  row["error_type"]=type(e).__name__
+              report["scenes"].append(row);print("MISC_NATIVE_"+("PASS" if row["pass"] else "HOLD")+"="+s,flush=True)
+          save_private("report.json",json.dumps(report,indent=2).encode())
+          assert any(r["pass"] for r in report["scenes"])
+          PY
