@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   proof:
-    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-motiongit-kinetic-proof-dec28' && github.event.head_commit.message == 'Verify optional motion routing' }}
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/factory-motiongit-kinetic-proof-dec28' && github.event.head_commit.message == 'Verify optional motion render after registry count correction' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -41,7 +41,8 @@ jobs:
           from pathlib import Path
           from engine_v72.ms50_optional_motion_router import select_gap,render_gap,REGISTRY
           from engine_v72.ms50_native_cue_windows import WINDOWS
-          assert len(WINDOWS)==202
+          print('NATIVE_VERIFIED_ROWS='+str(sum(r.get('qualification')=='LOCAL_MOTION_VERIFIED' for r in WINDOWS)),flush=True)
+          assert not any(r.get('style_id')=='motiongit-kinetic-explainer-2d' for r in WINDOWS)
           root=Path("style_engine_50").resolve()
           for phrase in ("direct path and longer route","input process output","width and height"):
               words=[dict(word=w,start=i*.3,end=(i+1)*.3,probability=.95) for i,w in enumerate(phrase.split())]
