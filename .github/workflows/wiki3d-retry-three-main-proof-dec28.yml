@@ -1,0 +1,37 @@
+name: Wiki3D three corrected scenes regression
+on:
+  push:
+    branches: [wiki3d-retry-three-main-proof-dec28]
+    paths: [.github/workflows/wiki3d-retry-three-main-proof-dec28.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'habiburmunshi314-eng/cinema-render-lab-runner' && github.ref == 'refs/heads/wiki3d-retry-three-main-proof-dec28' && github.event.head_commit.message == 'Verify three corrected Wiki3D native scenes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: habiburmunshi314-eng/content-factory-cloud
+          ref: 'd45f58d8c924738ce36c919b2f134c37b1b51aa5'
+          token: ${{ secrets.LAB_REPO_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Regression and source pins
+        run: |
+          set -euo pipefail
+          bash scripts/ci_fast_setup.sh >/dev/null 2>&1
+          pip install -q requests numpy Pillow opencv-python-headless scipy onnxruntime json-repair edge-tts pyyaml
+          python -B -m unittest discover -s tests -v >"$RUNNER_TEMP/tests.log" 2>&1 || { grep -E '^test_.*(FAIL|ERROR)|^FAIL:|^ERROR:|^Ran |^FAILED' "$RUNNER_TEMP/tests.log"; tail -30 "$RUNNER_TEMP/tests.log"; exit 1; }
+          grep -E '^Ran |^OK' "$RUNNER_TEMP/tests.log"
+          python - <<'PY'
+          from engine_v72.ms50_native_cue_windows import WINDOWS,verified_native_source
+          from pathlib import Path
+          p=[r for r in WINDOWS if r.get('qualification')=='LOCAL_MOTION_VERIFIED']
+          assert len(p)==231,len(p)
+          assert all(verified_native_source(x,Path("style_engine_50")) for x in p)
+          print("VERIFIED_NATIVE_ROWS="+str(len(p)),flush=True)
+          PY
